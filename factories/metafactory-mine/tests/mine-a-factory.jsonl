@@ -1,0 +1,3 @@
+{"at":1,"kind":"prompt","summary":"turn this into a factory","data":{"origin":"user","messageID":"fixture-mine-1"}}
+{"at":2,"kind":"tool","summary":"read before src/core/openfactories.ts","data":{"callID":"fixture-call-1","tool":"read","phase":"before","paths":["src/core/openfactories.ts"]}}
+{"at":3,"kind":"result","summary":"npm test -> exit 0","data":{"callID":"fixture-call-2","command":"npm test","exit":0,"output":"106 passed"}}

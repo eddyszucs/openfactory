@@ -1,0 +1,75 @@
+{
+  "name": "openfactories",
+  "version": "0.1.0",
+  "description": "Openfactories: triggerable skill playbooks for OpenCode",
+  "main": "./dist/index.js",
+  "bin": {
+    "openfactories": "./dist/cli.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.json",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepublishOnly": "npm run build",
+    "check:factories": "node dist/cli.js check factories",
+    "test:live": "node tests/live/acceptance.mjs",
+    "test:live:smoke": "node tests/live/smoke.mjs",
+    "test:baseline": "node tests/live/baseline.mjs"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "skills",
+    "playbook",
+    "agents"
+  ],
+  "author": {
+    "name": "Eduárd Szűcs",
+    "url": "https://github.com/eddyszucs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eddyszucs/openfactory.git"
+  },
+  "homepage": "https://github.com/eddyszucs/openfactory#readme",
+  "bugs": {
+    "url": "https://github.com/eddyszucs/openfactory/issues"
+  },
+  "type": "module",
+  "dependencies": {
+    "@opencode-ai/plugin": "1.19.6",
+    "@opencode/plugin": "2.5.1",
+    "picomatch": "4.0.7",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/picomatch": "4.0.3",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist",
+    "factories",
+    "README.md",
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "examples"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts"
+}

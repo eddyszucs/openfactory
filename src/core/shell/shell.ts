@@ -1,0 +1,179 @@
+import { spawn } from "node:child_process"
+import os from "node:os"
+import path from "node:path"
+
+/**
+ * The only module that spawns a process (architecture section 2). It builds the
+ * command line by hand for cmd.exe and passes an allowlisted environment, so a
+ * subprocess never inherits harness credentials (OF-26, A-8).
+ */
+
+const ALLOWLIST = new Set([
+  "PATH",
+  "PATHEXT",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "WINDIR",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "SHELL",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TERM",
+  "TZ",
+  "PWD",
+  "APPDATA",
+  "LOCALAPPDATA",
+])
+
+const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
+
+export function safeEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const output: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) continue
+    if (!ALLOWLIST.has(key.toUpperCase())) continue
+    if (CREDENTIAL_SHAPE.test(key)) continue
+    output[key] = value
+  }
+  return output
+}
+
+export interface CommandLine {
+  file: string
+  args: string[]
+  windowsVerbatimArguments: boolean
+}
+
+export function buildCommandLine(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): CommandLine {
+  if (platform === "win32") {
+    const file = env.COMSPEC || env.ComSpec || "cmd.exe"
+    return {
+      file,
+      // cmd /s /c keeps the whole command together, including paths with spaces.
+      args: ["/d", "/s", "/c", `"${command}"`],
+      windowsVerbatimArguments: true,
+    }
+  }
+  return {
+    file: "/bin/sh",
+    args: ["-c", command],
+    windowsVerbatimArguments: false,
+  }
+}
+
+export interface RunCommandOptions {
+  cwd?: string
+  timeoutMs?: number
+  env?: NodeJS.ProcessEnv
+  platform?: NodeJS.Platform
+}
+
+export interface CommandResult {
+  exit: number
+  stdout: string
+  stderr: string
+  output: string
+  timedOut: boolean
+}
+
+export function runCommand(command: string, options: RunCommandOptions = {}): Promise<CommandResult> {
+  const platform = options.platform ?? process.platform
+  const line = buildCommandLine(command, platform, options.env ?? process.env)
+  const timeoutMs = options.timeoutMs ?? 15_000
+  return new Promise((resolve) => {
+    let stdout = ""
+    let stderr = ""
+    let settled = false
+    let timedOut = false
+    const child = spawn(line.file, line.args, {
+      cwd: options.cwd || os.homedir(),
+      env: safeEnvironment(options.env ?? process.env),
+      windowsVerbatimArguments: line.windowsVerbatimArguments,
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8")
+      if (stdout.length > 200_000) stdout = stdout.slice(0, 200_000)
+    })
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8")
+      if (stderr.length > 200_000) stderr = stderr.slice(0, 200_000)
+    })
+    child.on("error", (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({
+        exit: 127,
+        stdout,
+        stderr: `${stderr}${error.message}`,
+        output: `${stdout}${stderr}${error.message}`,
+        timedOut,
+      })
+    })
+    child.on("close", (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({
+        exit: code ?? (timedOut ? 124 : 1),
+        stdout,
+        stderr,
+        output: `${stdout}${stderr}`,
+        timedOut,
+      })
+    })
+  })
+}
+
+export interface GitStatus {
+  dirty: boolean
+  branch: string
+}
+
+export async function gitStatus(cwd: string): Promise<GitStatus | undefined> {
+  try {
+    const result = await runCommand("git status --porcelain=v1 --branch", { cwd, timeoutMs: 5_000 })
+    if (result.exit !== 0) return undefined
+    let branch = ""
+    let dirty = false
+    for (const line of result.stdout.split(/\r?\n/)) {
+      if (line.startsWith("## ")) {
+        const header = line.slice(3)
+        const name = header.split("...")[0] ?? header
+        branch = name.replace(/^No commits yet on /, "").trim()
+        continue
+      }
+      if (line.trim() !== "") dirty = true
+    }
+    if (!branch) {
+      const name = await runCommand("git rev-parse --abbrev-ref HEAD", { cwd, timeoutMs: 5_000 })
+      if (name.exit === 0) branch = name.stdout.trim()
+    }
+    return { dirty, branch }
+  } catch {
+    return undefined
+  }
+}
+
+export function shellQuote(value: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return `"${value.replaceAll('"', '""')}"`
+  return `'${value.replaceAll("'", `'\\''`)}'`
+}
+
+export { path }

@@ -1,0 +1,219 @@
+import { compilePattern } from "../regex.js"
+import type { IntentRule } from "../types.js"
+import { oneLine } from "../text.js"
+
+export interface IntentMatch {
+  rule: string
+  detail: string
+  matched: string
+  offset: number
+}
+
+export interface IntentSuppression {
+  rule: string
+  reason: "negation" | "suppress" | "exclude"
+  detail: string
+  matched: string
+  offset: number
+}
+
+export interface IntentExplanation {
+  match: IntentMatch | null
+  suppressions: IntentSuppression[]
+}
+
+interface Signal {
+  matched: boolean
+  detail: string
+  matchedText: string
+  offset: number
+  suppressed?: IntentSuppression["reason"]
+}
+
+/**
+ * A match is negated when one of these appears in the few tokens before it.
+ * The window is deliberately small and deterministic: "don't push yet, just
+ * review" suppresses push, while "review, then push" does not.
+ */
+const NEGATION_TOKENS = new Set([
+  "not",
+  "never",
+  "without",
+  "dont",
+  "doesnt",
+  "didnt",
+  "isnt",
+  "arent",
+  "wasnt",
+  "werent",
+  "wont",
+  "wouldnt",
+  "cant",
+  "couldnt",
+  "shouldnt",
+  "mustnt",
+  "aint",
+])
+
+const NEGATION_WINDOW_TOKENS = 5
+
+function negatedAt(text: string, offset: number): boolean {
+  // A clause boundary ends the negation's scope; "don't push yet; push after
+  // review" must match the second occurrence.
+  const prefix = text
+    .slice(0, Math.max(0, offset))
+    .split(/[.;:,!?\n]/)
+    .at(-1)!
+    .toLowerCase()
+  const tokens = [...prefix.matchAll(/[a-z0-9']+/g)].map((match) => match[0]!.replaceAll("\u2019", "'"))
+  const window = tokens.slice(-NEGATION_WINDOW_TOKENS)
+  for (const token of window) {
+    if (token.includes("n't")) return true
+    if (NEGATION_TOKENS.has(token)) return true
+  }
+  return /\bno need to\b/.test(window.join(" "))
+}
+
+function phraseOccurrence(phrase: string, text: string, negationWindow: boolean): Signal {
+  const needle = phrase.toLowerCase()
+  const haystack = text.toLowerCase()
+  if (needle.length === 0) {
+    return { matched: false, detail: "empty phrase", matchedText: "", offset: -1 }
+  }
+  let from = 0
+  let first = -1
+  while (from <= haystack.length) {
+    const offset = haystack.indexOf(needle, from)
+    if (offset === -1) break
+    if (first === -1) first = offset
+    if (!negationWindow || !negatedAt(text, offset)) {
+      return {
+        matched: true,
+        detail: `phrase "${phrase}" at offset ${offset}`,
+        matchedText: phrase,
+        offset,
+      }
+    }
+    from = offset + Math.max(needle.length, 1)
+  }
+  if (first !== -1) {
+    return {
+      matched: false,
+      detail: `phrase "${phrase}" at offset ${first} is preceded by a negation`,
+      matchedText: phrase,
+      offset: first,
+      suppressed: "negation",
+    }
+  }
+  return { matched: false, detail: `phrase "${phrase}" not found`, matchedText: "", offset: -1 }
+}
+
+function regexOccurrence(pattern: string, text: string, negationWindow: boolean): Signal {
+  const compiled = compilePattern(pattern)
+  if ("error" in compiled) return { matched: false, detail: `invalid regex ${pattern}`, matchedText: "", offset: -1 }
+  const base = compiled.regex
+  const flags = base.flags.includes("g") ? base.flags : `${base.flags}g`
+  const global = new RegExp(base.source, flags)
+  let first: RegExpExecArray | undefined
+  for (;;) {
+    const match = global.exec(text)
+    if (!match) break
+    if (!first) first = match
+    const offset = match.index ?? 0
+    if (!negationWindow || !negatedAt(text, offset)) {
+      return {
+        matched: true,
+        detail: `regex /${pattern}/ matched "${oneLine(match[0], 60)}"`,
+        matchedText: match[0],
+        offset,
+      }
+    }
+    if (match[0].length === 0) global.lastIndex += 1
+  }
+  if (first) {
+    return {
+      matched: false,
+      detail: `regex /${pattern}/ matched "${oneLine(first[0], 60)}" but it is preceded by a negation`,
+      matchedText: first[0],
+      offset: first.index ?? 0,
+      suppressed: "negation",
+    }
+  }
+  return { matched: false, detail: `regex /${pattern}/ did not match`, matchedText: "", offset: -1 }
+}
+
+/**
+ * Match intent rules and keep the suppressions that explain a non-match.
+ * `matchIntent` is the small wrapper for callers that only need the match.
+ */
+export function explainIntent(rules: readonly IntentRule[], text: string): IntentExplanation {
+  const suppressions: IntentSuppression[] = []
+  for (const [index, rule] of rules.entries()) {
+    const ruleID = `intent[${index}]`
+    if (rule.exclude) {
+      const excluded = rule.exclude.find((pattern) => regexOccurrence(pattern, text, false).matched)
+      if (excluded) {
+        suppressions.push({
+          rule: ruleID,
+          reason: "exclude",
+          detail: `exclude regex /${excluded}/ matched`,
+          matched: "",
+          offset: -1,
+        })
+        continue
+      }
+    }
+    if (rule.suppress) {
+      const phrase = rule.suppress.find((entry) => phraseOccurrence(entry, text, false).matched)
+      if (phrase) {
+        const signal = phraseOccurrence(phrase, text, false)
+        suppressions.push({
+          rule: ruleID,
+          reason: "suppress",
+          detail: `suppress phrase "${phrase}" matched at offset ${signal.offset}`,
+          matched: signal.matchedText,
+          offset: signal.offset,
+        })
+        continue
+      }
+    }
+
+    const negationWindow = rule.negationWindow !== false
+    const signals: Signal[] = []
+    for (const phrase of rule.phrases ?? []) signals.push(phraseOccurrence(phrase, text, negationWindow))
+    if (rule.regex) signals.push(regexOccurrence(rule.regex, text, negationWindow))
+    if (signals.length === 0) continue
+
+    const all = rule.match === "all"
+    const matched = all ? signals.every((signal) => signal.matched) : signals.some((signal) => signal.matched)
+    if (!matched) {
+      for (const signal of signals) {
+        if (!signal.suppressed) continue
+        suppressions.push({
+          rule: ruleID,
+          reason: signal.suppressed,
+          detail: signal.detail,
+          matched: signal.matchedText,
+          offset: signal.offset,
+        })
+      }
+      continue
+    }
+
+    const first = signals.find((signal) => signal.matched) ?? signals[0]!
+    return {
+      match: {
+        rule: ruleID,
+        detail: first.detail,
+        matched: first.matchedText,
+        offset: first.offset,
+      },
+      suppressions,
+    }
+  }
+  return { match: null, suppressions }
+}
+
+export function matchIntent(rules: readonly IntentRule[], text: string): IntentMatch | null {
+  return explainIntent(rules, text).match
+}
