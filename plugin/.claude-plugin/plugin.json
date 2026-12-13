@@ -1,0 +1,92 @@
+{
+  "name": "openfactories",
+  "displayName": "Openfactories",
+  "version": "0.1.0",
+  "description": "Triggerable factory playbooks with closing-step verification for Claude Code",
+  "author": {
+    "name": "Eduárd Szűcs",
+    "url": "https://github.com/eddyszucs"
+  },
+  "homepage": "https://github.com/eddyszucs/openfactory",
+  "repository": "https://github.com/eddyszucs/openfactory",
+  "license": "MIT",
+  "icon": "./icon.png",
+  "keywords": ["skills", "playbook", "agents", "workflow"],
+  "engines": {
+    "claude-code": ">=2.1.339"
+  },
+  "network": {
+    "hosts": ["127.0.0.1"]
+  },
+  "userConfig": {
+    "debug": {
+      "type": "boolean",
+      "title": "Debug logging",
+      "description": "Write adapter decisions and host errors to the Openfactories host log.",
+      "default": false
+    },
+    "maxBlockTokens": {
+      "type": "number",
+      "title": "Injection token cap",
+      "description": "Maximum estimated tokens for one injected factory block.",
+      "default": 4000,
+      "min": 500,
+      "max": 200000
+    },
+    "maxReminders": {
+      "type": "number",
+      "title": "Reminders per run",
+      "description": "How many closing-step reminders one run may receive.",
+      "default": 2,
+      "min": 0,
+      "max": 10
+    },
+    "maxTraceEvents": {
+      "type": "number",
+      "title": "Trace ring size",
+      "description": "In-memory trace events kept for /factory mine and /factory export.",
+      "default": 2000,
+      "min": 100,
+      "max": 10000
+    },
+    "samplePrompts": {
+      "type": "string",
+      "title": "Sample prompts",
+      "description": "Prompts used by /factory check for the intent dry run.",
+      "multiple": true,
+      "default": []
+    },
+    "generateSkills": {
+      "type": "boolean",
+      "title": "Generate project skills",
+      "description": "Write .claude/skills/<id>/SKILL.md for each trusted factory. Existing files are never overwritten.",
+      "default": false
+    },
+    "promptContextFallback": {
+      "type": "boolean",
+      "title": "Prompt context fallback",
+      "description": "Add the factory block to the first-message context as well as the system prompt.",
+      "default": false
+    },
+    "perRequestInjection": {
+      "type": "boolean",
+      "title": "Per-request injection",
+      "description": "Append the factory block to model request bodies. Fragile; used only when system-prompt injection is unavailable.",
+      "default": false
+    },
+    "immediateCommands": {
+      "type": "boolean",
+      "title": "Run /factory mid-turn",
+      "description": "Allow the /factory command to run while Claude is working.",
+      "default": true
+    },
+    "idleMinutes": {
+      "type": "number",
+      "title": "Host idle timeout",
+      "description": "Minutes without a session before the Openfactories host daemon exits.",
+      "default": 30,
+      "min": 1,
+      "max": 1440
+    }
+  }
+}
