@@ -20,10 +20,28 @@ export type Transport = (path: string, body: Record<string, unknown>) => Promise
 
 export interface ClaudeModOptions {
   debug?: boolean
+  maxBlockTokens?: number
+  maxReminders?: number
+  maxTraceEvents?: number
+  samplePrompts?: string[]
+  generateSkills?: boolean
+  promptContextFallback?: boolean
+  perRequestInjection?: boolean
+  immediateCommands?: boolean
+  idleMinutes?: number
   transport?: Transport
   now?: () => number
   randomID?: () => string
   [key: string]: unknown
+}
+
+interface Registration {
+  catch(handler: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
+}
+
+interface On {
+  (event: string, hook: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
+  (event: string, matcher: Record<string, unknown>, hook: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
 }
 
 interface Connection {
@@ -106,6 +124,52 @@ function daemonScript(root: string | undefined): string {
 
 function discoveryPath(root: string): string {
   return joinRoot(root, ".claude", "openfactories", "daemon.json")
+}
+
+async function debugFor($: ModApi, options: ClaudeModOptions): Promise<boolean> {
+  if (options.debug === true) return true
+  try {
+    return String(await $.env.get("OPENFACTORIES_DEBUG")) === "1"
+  } catch {
+    return false
+  }
+}
+
+function daemonArguments(root: string, script: string, token: string, options: ClaudeModOptions, debug: boolean): string[] {
+  const argv = [
+    "node",
+    script,
+    "--detach",
+    "--port",
+    "0",
+    "--token",
+    token,
+    "--project",
+    root,
+    "--discovery",
+    discoveryPath(root),
+  ]
+  if (debug) {
+    argv.push("--debug")
+    argv.push("--log-file", joinRoot(root, ".claude", "openfactories", "host.log"))
+  }
+  if (typeof options.maxBlockTokens === "number" && Number.isFinite(options.maxBlockTokens)) {
+    argv.push("--max-block-tokens", String(options.maxBlockTokens))
+  }
+  if (typeof options.maxReminders === "number" && Number.isFinite(options.maxReminders)) {
+    argv.push("--max-reminders", String(options.maxReminders))
+  }
+  if (typeof options.maxTraceEvents === "number" && Number.isFinite(options.maxTraceEvents)) {
+    argv.push("--max-trace-events", String(options.maxTraceEvents))
+  }
+  if (Array.isArray(options.samplePrompts) && options.samplePrompts.length > 0) {
+    argv.push("--sample-prompts", JSON.stringify(options.samplePrompts))
+  }
+  if (options.generateSkills === true) argv.push("--generate-skills")
+  if (typeof options.idleMinutes === "number" && Number.isFinite(options.idleMinutes) && options.idleMinutes > 0) {
+    argv.push("--idle-ms", String(Math.round(options.idleMinutes * 60_000)))
+  }
+  return argv
 }
 
 function randomHex(bytes: number): string {
@@ -225,82 +289,46 @@ async function healthy($: ModApi, connection: Connection, root: string): Promise
   }
 }
 
-async function spawnDaemon($: ModApi, root: string, options: ClaudeModOptions): Promise<Connection> {
+async function launchDaemon($: ModApi, root: string, options: ClaudeModOptions): Promise<Connection> {
   const existing = await readDiscovery($, discoveryPath(root))
   if (existing && (await healthy($, existing, root))) return existing
 
   const environment = await $.process.hookEnv().catch(() => ({} as Record<string, string>))
   const script = daemonScript(environment.CLAUDE_PLUGIN_ROOT)
   const token = randomHex(32)
-  const argv = [
-    "node",
-    script,
-    "--port",
-    "0",
-    "--token",
-    token,
-    "--project",
-    root,
-    "--discovery",
-    discoveryPath(root),
-  ]
-  if (options.debug) argv.push("--debug")
+  const debug = await debugFor($, options)
+  const argv = daemonArguments(root, script, token, options, debug)
 
-  const stream = $.process.spawn({ argv, cwd: root })
-  let output = ""
-  let settled = false
-  let resolveReady: (value: Connection | undefined) => void = () => undefined
-  const ready = new Promise<Connection | undefined>((resolve) => {
-    resolveReady = resolve
-  })
-
-  void (async () => {
+  const result = await $.process.run(argv, { cwd: root, timeoutMs: 20_000 }).catch((error: unknown) => ({
+    exitCode: 1,
+    stdout: "",
+    stderr: String((error as Error)?.message ?? error),
+  }))
+  const match = /OPENFACTORIES_DAEMON\s+(\{[^\n]*\})/.exec(String(result.stdout ?? ""))
+  if (match?.[1]) {
     try {
-      for await (const chunk of stream) {
-        const text = typeof chunk?.text === "string" ? chunk.text : ""
-        if (chunk?.stream === "stderr") continue
-        output += text
-        if (output.length > 64_000) output = output.slice(-64_000)
-        if (settled) continue
-        const match = /OPENFACTORIES_DAEMON\s+(\{[^\n]*\})/.exec(output)
-        if (!match?.[1]) continue
-        try {
-          const info = JSON.parse(match[1]) as { port?: unknown; project?: unknown }
-          if (typeof info.port !== "number") continue
-          settled = true
-          resolveReady({
-            port: info.port,
-            token,
-            baseURL: `http://127.0.0.1:${info.port}`,
-            projectRoot: typeof info.project === "string" ? info.project : root,
-          })
-        } catch {
-          // Wait for a complete line.
+      const info = JSON.parse(match[1]) as { port?: unknown; project?: unknown }
+      if (typeof info.port === "number") {
+        return {
+          port: info.port,
+          token,
+          baseURL: `http://127.0.0.1:${info.port}`,
+          projectRoot: typeof info.project === "string" ? info.project : root,
         }
       }
     } catch {
-      // The child failed to start; the readiness race reports the failure.
+      // Fall through to the discovery check.
     }
-    if (!settled) {
-      settled = true
-      resolveReady(undefined)
-    }
-  })()
-
-  const timeout = (async () => {
-    try {
-      await $.clock.sleep(7_000)
-    } catch {
-      // A signal or an older host may reject the sleep.
-    }
-    return undefined
-  })()
-  const connection = await Promise.race([ready, timeout])
-  if (!connection) {
-    log($, `Openfactories host did not start: ${output.trim().slice(-500) || "no output"}`)
-    throw new Error("Openfactories host did not start")
   }
-  return connection
+
+  // Older launchers may print nothing useful; the daemon still writes its
+  // discovery file before this process returns.
+  const discovered = await readDiscovery($, discoveryPath(root))
+  if (discovered && (await healthy($, discovered, root))) return discovered
+
+  const detail = `${String(result.stderr ?? "")}\n${String(result.stdout ?? "")}`.trim().slice(-800)
+  log($, `Openfactories host did not start: ${detail || "no output"}`)
+  throw new Error("Openfactories host did not start")
 }
 
 async function ensureConnection(
@@ -312,7 +340,7 @@ async function ensureConnection(
   const key = normalizeRoot(root)
   const existing = state.connections.get(key)
   if (existing) return existing
-  const pending = spawnDaemon($, root, options).catch((error) => {
+  const pending = launchDaemon($, root, options).catch((error) => {
     state.connections.delete(key)
     throw error
   })
@@ -331,21 +359,36 @@ async function postToDaemon(
   const root = sessionID ? await sessionRoot($, state, sessionID) : "."
   const directory = sessionID ? await sessionDirectory($, state, sessionID) : root
   const connection = await ensureConnection($, state, root, options)
-  const response = await $.http.fetch(`${connection.baseURL}${path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${connection.token}`,
-    },
-    body: JSON.stringify({ projectDirectory: directory, ...body }),
-    timeoutMs: 5_000,
-  })
-  if (!response.ok) {
-    throw new Error(`Openfactories host answered ${response.status}: ${String(response.text).slice(0, 300)}`)
+  const send = async (connection: Connection): Promise<any> => {
+    const response = await $.http.fetch(`${connection.baseURL}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${connection.token}`,
+      },
+      body: JSON.stringify({ projectDirectory: directory, ...body }),
+      timeoutMs: 5_000,
+    })
+    if (!response.ok) {
+      throw new Error(`Openfactories host answered ${response.status}: ${String(response.text).slice(0, 300)}`)
+    }
+    const payload = JSON.parse(String(response.text)) as { ok?: unknown; error?: unknown }
+    if (payload.ok !== true) throw new Error(String(payload.error ?? "Openfactories host failed"))
+    return payload
   }
-  const payload = JSON.parse(String(response.text)) as { ok?: unknown; error?: unknown }
-  if (payload.ok !== true) throw new Error(String(payload.error ?? "Openfactories host failed"))
-  return payload
+
+  try {
+    return await send(connection)
+  } catch (error) {
+    // A daemon may have exited after its idle timeout. Drop the cached
+    // connection and make one fresh attempt before reporting failure.
+    state.connections.delete(normalizeRoot(root))
+    try {
+      return await send(await ensureConnection($, state, root, options))
+    } catch {
+      throw error
+    }
+  }
 }
 
 async function callHost(
@@ -567,7 +610,7 @@ async function compactSession($: ModApi, state: AdapterState): Promise<void> {
   }
 }
 
-export function register(on: (event: string, matcherOrHook: any, maybeHook?: any) => unknown, options: ClaudeModOptions = {}): void {
+export function register(on: On, options: ClaudeModOptions = {}): void {
   const state = stateFor(options)
 
   // Own tools answer in place, so the general tool observer below never counts
@@ -602,6 +645,9 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (next.called) return next(event)
+    return { deny: "Openfactories failed, so the factory step was not recorded." }
   })
 
   on("tool.call", { tool: "mcp__openfactories__factory_show" }, async ($: ModApi, event: ModEvent) => {
@@ -622,6 +668,9 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (next.called) return next(event)
+    return { deny: "Openfactories failed, so the full playbook could not be returned." }
   })
 
   on("tool.call", { tool: "mcp__openfactories__factory_brief" }, async ($: ModApi, event: ModEvent) => {
@@ -641,6 +690,9 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (next.called) return next(event)
+    return { deny: "Openfactories failed, so the delegation brief could not be returned." }
   })
 
   on("tool.call", async ($: ModApi, event: ModEvent, next: ModNext) => {
@@ -738,7 +790,7 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
       // A lost evidence event must not change the tool result.
     }
     return result
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("tool.check", async ($: ModApi, event: ModEvent, next: ModNext) => {
     let decision: any
@@ -752,7 +804,7 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
       await setPendingInput($, state, sessionID, true)
     }
     return decision
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("prompt.submit", async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
@@ -772,10 +824,62 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     } catch {
       // Admission still proceeds.
     }
+    const record = state.injections.get(sessionID)
+    if (origin === "user" && record && record.active.length > 0) {
+      const note = `Openfactories active factories: ${record.active.join(", ")}. Keep their closing steps and evidence requirements in view.`
+      return next({ ...event, context: [...(Array.isArray(event.context) ? event.context : []), note] })
+    }
     return next(event)
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+
+  on("prompt.context", async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (options.promptContextFallback !== true || options.perRequestInjection === true) return next(event)
+    const sessionID = await sessionIDOf($)
+    if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
+    let record = state.injections.get(sessionID)
+    if (!record || record.dirty) record = await refreshInjection($, state, sessionID).catch(() => record)
+    if (!record?.text) return next(event)
+    const blocks = Array.isArray(event.blocks)
+      ? event.blocks.filter((block: any) => block?.name !== "openfactories")
+      : []
+    return next({ ...event, blocks: [...blocks, { name: "openfactories", text: record.text }] })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+
+  on("http.fetch", async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (options.perRequestInjection !== true) return next(event)
+    if (!next?.origin || next.origin.plugin !== "engine") return next(event)
+    const sessionID = await sessionIDOf($)
+    if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
+    const raw = event?.init?.body
+    if (typeof raw !== "string" || raw.length > 4_000_000) return next(event)
+    let parsed: any
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return next(event)
+    }
+    if (!parsed || typeof parsed !== "object") return next(event)
+    let system = parsed.system
+    if (typeof system === "string") system = [{ type: "text", text: system }]
+    if (!Array.isArray(system)) return next(event)
+    if (system.some((block: any) => typeof block?.text === "string" && block.text.includes("Openfactories"))) {
+      return next(event)
+    }
+    let record = state.injections.get(sessionID)
+    if (!record || record.dirty) record = await refreshInjection($, state, sessionID).catch(() => record)
+    if (!record?.text) return next(event)
+    return next({
+      ...event,
+      init: {
+        ...event.init,
+        body: JSON.stringify({ ...parsed, system: [...system, { type: "text", text: record.text }] }),
+        compress: undefined,
+      },
+    })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("prompt.compose", async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (options.perRequestInjection === true) return next(event)
     const result = await next(event)
     const sessionID = await sessionIDOf($)
     if ((state.childTurns.get(sessionID) ?? 0) > 0) return result
@@ -791,9 +895,10 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
         { id: SECTION_ID, text: record.text, scope: "session" },
       ],
     }
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("prompt.section", { name: "openfactories:playbook" }, async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (options.perRequestInjection === true) return next(event)
     const sessionID = await sessionIDOf($)
     if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
     const record = state.injections.get(sessionID)
@@ -801,7 +906,7 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     const breakCache = record.breakCache
     if (breakCache) state.injections.set(sessionID, { ...record, breakCache: false })
     return breakCache ? { text: record.text, breakPromptCache: true } : { text: record.text }
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("tool.offer", { tool: /^mcp__openfactories__factory_/ }, async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (typeof event?.agentId === "string") return { isOffered: false }
@@ -816,7 +921,29 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
       return { isOffered: desired, breakPromptCache: true }
     }
     return { isOffered: desired }
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+
+  on("agent.spawn", async ($: ModApi, event: ModEvent, next: ModNext) => {
+    if (event?.resume) return next(event)
+    const sessionID = await sessionIDOf($)
+    try {
+      await callHost(
+        "/event",
+        {
+          kind: "factory",
+          sessionID,
+          factoryID: String(event.subagentType ?? event.agent ?? "agent"),
+          action: "spawn",
+          detail: truncate(String(event.description ?? event.prompt ?? ""), 4_000),
+        },
+        $,
+        state,
+      )
+    } catch {
+      // The spawn itself is unaffected.
+    }
+    return next(event)
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("turn.start", async ($: ModApi, event: ModEvent, next: ModNext) => {
     const rawSessionID = await sessionIDOf($)
@@ -972,7 +1099,8 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
       await $.command.register({
         name: "factory",
         description: "Openfactories: load, inspect, pause, approve and mine factory playbooks",
-        argumentHint: "<id|new|list|status|why|check|report|pause|resume|skip|off|approve|revoke|mine|export>",
+        argumentHint: "<id|new|list|status|why|check|report|pause|resume|skip|off|approve|revoke|mine|export|forget>",
+        immediate: options.immediateCommands !== false,
       })
       state.commandsRegistered.add("factory")
     } catch (error) {
@@ -985,9 +1113,15 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
   on("command.run", { command: "factory" }, async ($: ModApi, event: ModEvent) => {
     const sessionID = await sessionIDOf($)
     try {
+      const args = String(event.args ?? "").trim()
+      if (/^forget(?:\s|$)/i.test(args)) {
+        const target = args.replace(/^forget\s*/i, "").trim() || sessionID
+        await callHost("/forget", { sessionID: target }, $, state)
+        return { text: `Forgot the Openfactories ledger for ${target}.`, isTextDisplayOnly: true }
+      }
       const response = await callHost(
         "/command",
-        { sessionID, args: String(event.args ?? "") },
+        { sessionID, args },
         $,
         state,
       )
@@ -1016,17 +1150,17 @@ export function register(on: (event: string, matcherOrHook: any, maybeHook?: any
     } catch (error) {
       return { text: `Openfactories command failed: ${String((error as Error)?.message ?? error)}` }
     }
-  })
+  }).catch(async () => ({ text: "Openfactories command failed." }))
 
   on("session.compact", async ($: ModApi, event: ModEvent, next: ModNext) => {
     await compactSession($, state)
     return next(event)
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("classic.PreCompact", async ($: ModApi, event: ModEvent, next: ModNext) => {
     await compactSession($, state)
     return next(event)
-  })
+  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
 
   on("session.end", async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)

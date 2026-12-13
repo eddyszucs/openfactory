@@ -143,6 +143,27 @@ describe("Claude host daemon", () => {
     expect(good.status).toBe(200)
   })
 
+  it("writes project skills only when skill generation is enabled", async () => {
+    const { root, home } = await workspace()
+    await writeGlobalFactory(home, "coding", explicitFactory())
+    const daemon = await startHostDaemon({
+      root,
+      home,
+      token: "skills-token",
+      port: 0,
+      generateSkills: true,
+    })
+    cleanup.push(async () => daemon.close())
+    const generated = path.join(root, ".claude", "skills", "coding", "SKILL.md")
+    expect(await fs.readFile(generated, "utf8")).toContain("## Steps")
+
+    const second = await workspace()
+    await writeGlobalFactory(second.home, "coding", explicitFactory())
+    const plain = await startHostDaemon({ root: second.root, home: second.home, token: "plain-token", port: 0 })
+    cleanup.push(async () => plain.close())
+    await expect(fs.access(path.join(second.root, ".claude", "skills", "coding", "SKILL.md"))).rejects.toThrow()
+  })
+
   it("writes discovery data and removes it on close", async () => {
     const { daemon, root } = await daemonFor()
     const discovery = path.join(root, ".claude", "openfactories", "daemon.json")

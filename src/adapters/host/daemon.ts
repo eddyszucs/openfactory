@@ -16,6 +16,7 @@ import {
   type TurnEndResponse,
 } from "./protocol.js"
 import { createFileStorage, ensureStateDirectory } from "./storage.js"
+import { syncGeneratedSkills } from "./skills.js"
 import { parseObserved } from "./validate.js"
 
 const STARTED_AT = Date.now()
@@ -36,6 +37,12 @@ export interface HostDaemonOptions {
   version?: string
   idleMs?: number
   log?: CoreHost["log"]
+  logFile?: string
+  maxBlockTokens?: number
+  maxReminders?: number
+  maxTraceEvents?: number
+  samplePrompts?: string[]
+  generateSkills?: boolean
 }
 
 export interface HostDaemon {
@@ -49,13 +56,18 @@ export interface HostDaemon {
 
 class BodyTooLarge extends Error {}
 
-function defaultLog(debug: boolean): CoreHost["log"] {
+function defaultLog(debug: boolean, file?: string): CoreHost["log"] {
   return (level, message, fields) => {
     if (level === "debug" && !debug) return
     const suffix = fields === undefined ? "" : ` ${JSON.stringify(fields)}`
     const line = `[openfactories:host] ${message}${suffix}`
-    if (level === "error" || level === "warn") console.error(line)
-    else console.error(line)
+    console.error(line)
+    if (file) {
+      void fs
+        .mkdir(path.dirname(file), { recursive: true })
+        .then(() => fs.appendFile(file, `${JSON.stringify({ at: Date.now(), level, message, fields })}\n`, "utf8"))
+        .catch(() => undefined)
+    }
   }
 }
 
@@ -136,7 +148,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   const token = options.token
   if (!token) throw new Error("a bearer token is required")
   const debug = options.debug === true
-  const log = options.log ?? defaultLog(debug)
+  const log = options.log ?? defaultLog(debug, options.logFile)
   const stateRoot = path.join(root, ".claude", "openfactories")
   await ensureStateDirectory(stateRoot)
 
@@ -198,8 +210,23 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     debug,
   }
 
-  const core = new Openfactories(host, { debug })
+  const core = new Openfactories(host, {
+    debug,
+    ...(typeof options.maxBlockTokens === "number" ? { maxBlockTokens: options.maxBlockTokens } : {}),
+    ...(typeof options.maxReminders === "number" ? { maxReminders: options.maxReminders } : {}),
+    ...(typeof options.maxTraceEvents === "number" ? { maxTraceEvents: options.maxTraceEvents } : {}),
+    ...(Array.isArray(options.samplePrompts) ? { samplePrompts: options.samplePrompts } : {}),
+  })
+  const syncSkills = async (): Promise<void> => {
+    if (options.generateSkills !== true) return
+    const result = await syncGeneratedSkills(root, core.factories())
+    if (result.written.length > 0) log("info", "generated project skills", { ids: result.written })
+  }
+  host.registryChanged = async () => {
+    await syncSkills()
+  }
   await core.initialize()
+  await syncSkills()
 
   const discoveryPath = options.discoveryPath ?? path.join(stateRoot, "daemon.json")
   let port = 0
@@ -459,6 +486,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   })
 
   const idleMs = options.idleMs ?? 30 * 60_000
+  const staleMs = 2 * 60 * 60_000
   const close = async (): Promise<void> => {
     if (closed) return
     closed = true
@@ -473,8 +501,15 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     }
   }
   const idleTimer = setInterval(() => {
+    const now = Date.now()
+    for (const [sessionID, session] of sessions) {
+      if (now - session.lastSeen <= staleMs) continue
+      sessions.delete(sessionID)
+      pendingInput.delete(sessionID)
+      outbox.delete(sessionID)
+    }
     if (sessions.size > 0) return
-    if (Date.now() - lastActivity < idleMs) return
+    if (now - lastActivity < idleMs) return
     void close()
   }, 60_000)
   idleTimer.unref?.()

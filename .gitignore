@@ -8,6 +8,7 @@ coverage/
 /plugin/hooks/register.js
 /plugin/dist/
 /plugin/factories/
+/plugin/skills/
 
 # Private notes and local agent instructions
 /docs/

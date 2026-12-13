@@ -54,14 +54,37 @@ claude --plugin-dir ./plugin
 ```
 
 For a persistent install, add `plugin/` to a plugin marketplace or install it from a local path with the `claude plugin`
-commands. The hooks module is a thin client: the first Claude Code session in a project starts a long-lived Node host
+commands. The hooks module is a thin client: the first Claude Code session in a project starts a detached Node host
 process, which owns the core and persists ledgers and trust under `<project>/.claude/openfactories/`. The daemon listens
-on `127.0.0.1` with a per-process bearer token and is stopped when the session's mod process exits.
+on `127.0.0.1` with a per-process bearer token, is reused by later sessions through its discovery file, and shuts down
+after 30 minutes idle.
 
 Claude Code gets the same `/factory` command, the three factory tools, prompt intent and state triggers, prompt-section
-injection with cache invalidation, and the stop check with reminders. Skills are not registered in this adapter, so use
-`/factory <id>` or let a trigger inject the playbook. Child sessions are never injected; their tool evidence is mirrored
-into the parent so closing checks and `factory_brief` still work.
+injection with cache invalidation, and the stop check with reminders. The shipped factories are also plugin skills. Set
+`generateSkills` to write `.claude/skills/<id>/SKILL.md` for trusted project and global factories; existing files are
+never overwritten. Child sessions are never injected; their tool evidence is mirrored into the parent so closing checks
+and `factory_brief` still work. `/factory forget [session]` removes a persisted ledger.
+
+Where an organization's managed guard skips classic settings hooks, the native `session.compact` hook still marks the
+compaction and the next prompt render re-injects the full block. An administrator can install the plugin as the
+organization's mod to get the classic `PreCompact` fallback as well.
+
+The plugin's `userConfig` values are:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `debug` | `false` | Write host decisions to `<project>/.claude/openfactories/host.log` |
+| `maxBlockTokens` | `4000` | Per-injection cap for the rendered factory block |
+| `maxReminders` | `2` | Stop-check reminders per run before closing incomplete |
+| `maxTraceEvents` | `2000` | In-memory trace cap for `/factory mine` and `/factory export` |
+| `samplePrompts` | `[]` | Prompts used by the `/factory check` intent dry run |
+| `generateSkills` | `false` | Write trusted factories as project skills, without overwriting |
+| `promptContextFallback` | `false` | Also attach the block to the first-message context |
+| `perRequestInjection` | `false` | Append the block to model request bodies instead of using `prompt.compose` |
+| `immediateCommands` | `true` | Let `/factory` run while Claude is working |
+| `idleMinutes` | `30` | Minutes without a session before the host daemon exits |
+
+The package also exposes `npm run test:claude`, which runs the mod's `claude plugin test` suite after a build.
 
 
 Options:

@@ -97,6 +97,10 @@ function fakeDollar(sessionID: string, root: string) {
         throw new Error("not used in this test")
       },
     },
+    env: {
+      get: async () => undefined,
+      set: async () => undefined,
+    },
     http: {
       fetch: async () => {
         throw new Error("not used in this test")
@@ -129,9 +133,9 @@ function fakeTransport(handler: (call: Call) => any = () => ({})) {
   return { transport, calls }
 }
 
-function createAdapter(options: { transport: Transport; root?: string }) {
+function createAdapter(options: { transport: Transport; root?: string; options?: Record<string, unknown> }) {
   const fake = registerFake()
-  register(fake.on, { transport: options.transport })
+  register(fake.on, { transport: options.transport, ...(options.options ?? {}) })
   const root = options.root ?? "C:/repo"
   const $ = fakeDollar("session-1", root)
   return { ...fake, $, root }
@@ -410,7 +414,134 @@ describe("Claude Code mod", () => {
     expect(calls.some((call) => call.path === "/inject")).toBe(false)
   })
 
-  it("reaches a real daemon through the loopback transport and discovery file", async () => {
+  it("records agent spawns, skips resumes, and supports /factory forget", async () => {
+    const { transport, calls } = fakeTransport((call) => {
+      if (call.path === "/forget") return { ok: true }
+      return { ok: true }
+    })
+    const { find, $ } = createAdapter({ transport })
+
+    await find("agent.spawn")(
+      $,
+      { subagentType: "Explore", description: "read the parser", resume: undefined },
+      async (event: unknown) => event,
+    )
+    expect(calls[0]?.body).toMatchObject({ kind: "factory", action: "spawn", factoryID: "Explore" })
+
+    calls.length = 0
+    await find("agent.spawn")(
+      $,
+      { subagentType: "Explore", resume: { agentId: "agent-1" } },
+      async (event: unknown) => event,
+    )
+    expect(calls).toHaveLength(0)
+
+    const forgotten = await find("command.run", { command: "factory" })(
+      $,
+      { command: "factory", args: "forget old-session" },
+      async () => ({}),
+    )
+    expect(forgotten).toEqual({
+      text: "Forgot the Openfactories ledger for old-session.",
+      isTextDisplayOnly: true,
+    })
+    expect(calls.at(-1)?.path).toBe("/forget")
+    expect(calls.at(-1)?.body.sessionID).toBe("old-session")
+  })
+
+  it("adds the first-message context only when the fallback is enabled", async () => {
+    const { transport, calls } = fakeTransport((call) => {
+      if (call.path === "/inject") {
+        return { ok: true, injection: { text: "<factory id=\"coding\">", activeFactoryIDs: ["coding"] } }
+      }
+      return { ok: true }
+    })
+    const { find, $ } = createAdapter({ transport, options: { promptContextFallback: true } })
+
+    const result = await find("prompt.context")(
+      $,
+      { blocks: [{ name: "claudeMd", text: "instructions" }] },
+      async (event: unknown) => event,
+    )
+    expect(result.blocks).toEqual([
+      { name: "claudeMd", text: "instructions" },
+      { name: "openfactories", text: '<factory id="coding">' },
+    ])
+    expect(calls[0]?.path).toBe("/inject")
+
+    const disabled = createAdapter({ transport })
+    const plain = await disabled.find("prompt.context")(
+      disabled.$,
+      { blocks: [{ name: "claudeMd", text: "instructions" }] },
+      async (event: unknown) => event,
+    )
+    expect(plain.blocks).toHaveLength(1)
+  })
+
+  it("can append the block to engine request bodies for per-request injection", async () => {
+    const { transport } = fakeTransport((call) => {
+      if (call.path === "/inject") {
+        return { ok: true, injection: { text: "factory block", activeFactoryIDs: ["coding"] } }
+      }
+      return { ok: true }
+    })
+    const { find, $ } = createAdapter({ transport, options: { perRequestInjection: true } })
+    const next = async (event: any) => event
+    next.origin = { plugin: "engine", tier: "core" }
+    const body = JSON.stringify({ model: "x", system: [{ type: "text", text: "base" }], messages: [] })
+
+    const changed = await find("http.fetch")($, { init: { body } }, next)
+    const parsed = JSON.parse(changed.init.body)
+    expect(parsed.system).toEqual([
+      { type: "text", text: "base" },
+      { type: "text", text: "factory block" },
+    ])
+    expect(changed.init.compress).toBeUndefined()
+
+    const compose = await find("prompt.compose")(
+      $,
+      {},
+      async () => ({ sections: [{ id: "intro", text: "base", scope: "shared" }] }),
+    )
+    expect(compose.sections).toEqual([{ id: "intro", text: "base", scope: "shared" }])
+  })
+
+  it("registers /factory as an immediate command and passes core options to the daemon", async () => {
+    const fake = registerFake()
+    register(fake.on, { maxBlockTokens: 1234, generateSkills: true, debug: true, idleMinutes: 5 })
+    const root = "C:/repo"
+    const $ = fakeDollar("session-1", root)
+    const launches: any[] = []
+    $.process.run = async (argv: string[], init: unknown) => {
+      launches.push({ argv, init })
+      return {
+        exitCode: 0,
+        stdout: `OPENFACTORIES_DAEMON ${JSON.stringify({ port: 12345, project: root, version: "test" })}`,
+        stderr: "",
+      }
+    }
+    $.process.hookEnv = async () => ({ CLAUDE_PLUGIN_ROOT: "C:/plugin" })
+    $.env.get = async () => undefined
+    $.fs.read = async () => {
+      throw new Error("missing")
+    }
+    $.http.fetch = async () => ({ status: 200, ok: true, text: '{"ok":true}', headers: {} })
+
+    await fake.find("session.start")($, { cwd: root }, async (event: unknown) => event)
+    expect($.commands[0]?.immediate).toBe(true)
+
+    await fake.find("prompt.submit")($, { text: "hello", origin: { kind: "composer" } }, async (event: unknown) => event)
+    expect(launches).toHaveLength(1)
+    const argv = launches[0].argv as string[]
+    expect(argv).toContain("--detach")
+    expect(argv).toContain("--generate-skills")
+    expect(argv).toContain("--debug")
+    expect(argv).toContain("--max-block-tokens")
+    expect(argv[argv.indexOf("--max-block-tokens") + 1]).toBe("1234")
+    expect(argv[argv.indexOf("--idle-ms") + 1]).toBe("300000")
+  })
+
+  it("reaches the generated daemon through the loopback transport and discovery file", async () => {
     const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-claude-transport-"))
     const root = path.join(base, "repo")
     const home = path.join(base, "home")
