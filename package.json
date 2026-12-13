@@ -4,7 +4,10 @@
   "description": "Openfactories: triggerable skill playbooks for OpenCode",
   "main": "./dist/index.js",
   "bin": {
-    "openfactories": "./dist/cli.js"
+    "openfactories": "./dist/cli.js",
+    "openfactories-host": "./dist/bin/openfactories-host.js",
+    "openfactories-hook": "./dist/bin/openfactories-hook.js",
+    "openfactories-mcp": "./dist/bin/openfactories-mcp.js"
   },
   "scripts": {
     "test": "vitest run",
@@ -16,6 +19,7 @@
     "check:factories": "node dist/cli.js check factories",
     "test:live": "node tests/live/acceptance.mjs",
     "test:live:smoke": "node tests/live/smoke.mjs",
+    "test:codex:mock": "node tests/live/codex-mock.mjs",
     "test:baseline": "node tests/live/baseline.mjs",
     "test:claude": "claude plugin test ./plugin"
   },
@@ -58,6 +62,7 @@
   "files": [
     "dist",
     "factories",
+    "codex",
     "plugin",
     "README.md",
     "LICENSE",

@@ -1,0 +1,149 @@
+import { promises as fs } from "node:fs"
+import path from "node:path"
+import { isInside } from "../../core/paths.js"
+import type { CoreHost } from "../../core/types.js"
+
+type Storage = CoreHost["storage"]
+
+function safeSegment(segment: string): string {
+  return encodeURIComponent(segment).replaceAll("%2F", "_").replaceAll("%5C", "_")
+}
+
+function keyToFile(root: string, key: string): string {
+  const segments = key.split("/").filter(Boolean).map(safeSegment)
+  return path.join(root, ...segments) + ".json"
+}
+
+function fileToKey(root: string, file: string): string {
+  const relative = path.relative(root, file).replaceAll("\\", "/")
+  const withoutExtension = relative.endsWith(".json") ? relative.slice(0, -".json".length) : relative
+  return withoutExtension
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    })
+    .join("/")
+}
+
+async function listJsonFiles(root: string, directory = root, output: string[] = []): Promise<string[]> {
+  let entries
+  try {
+    entries = await fs.readdir(directory, { withFileTypes: true })
+  } catch {
+    return output
+  }
+  for (const entry of entries) {
+    const full = path.join(directory, entry.name)
+    if (entry.isDirectory()) await listJsonFiles(root, full, output)
+    else if (entry.isFile() && entry.name.endsWith(".json")) output.push(full)
+  }
+  return output
+}
+
+/**
+ * Create the state directory. When the user opts into a project-local store,
+ * keep the generated files out of the repository's diff.
+ */
+export async function ensureStateDirectory(root: string, projectDirectory?: string): Promise<void> {
+  await fs.mkdir(root, { recursive: true, mode: 0o700 })
+  if (!projectDirectory || !isInside(projectDirectory, root)) return
+  const ignore = path.join(root, ".gitignore")
+  try {
+    await fs.access(ignore)
+  } catch {
+    await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
+  }
+}
+
+async function writeAtomic(file: string, text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+  await fs.writeFile(temporary, text, { encoding: "utf8", mode: 0o600 })
+  try {
+    await fs.rename(temporary, file)
+  } catch (error) {
+    await fs.unlink(temporary).catch(() => undefined)
+    throw error
+  }
+}
+
+/**
+ * File-backed JSON storage with an in-memory mirror. The mirror is
+ * authoritative for this process, which keeps the core working in a read-only
+ * sandbox: a failed write warns once and the ledger lives until the daemon
+ * exits (OF-15).
+ */
+export class FileStorage implements Storage {
+  readonly root: string
+  private readonly cache = new Map<string, unknown>()
+  private readonly loaded = new Set<string>()
+  private wroteWarning = false
+  private readonly onWarning?: (message: string, fields?: unknown) => void
+
+  constructor(root: string, onWarning?: (message: string, fields?: unknown) => void) {
+    this.root = root
+    this.onWarning = onWarning
+  }
+
+  async get(key: string): Promise<unknown | undefined> {
+    if (this.cache.has(key)) return this.cache.get(key)
+    if (this.loaded.has(key)) return undefined
+    this.loaded.add(key)
+    try {
+      const text = await fs.readFile(keyToFile(this.root, key), "utf8")
+      const value: unknown = JSON.parse(text)
+      this.cache.set(key, value)
+      return value
+    } catch {
+      return undefined
+    }
+  }
+
+  async set(key: string, value: unknown): Promise<void> {
+    this.cache.set(key, value)
+    this.loaded.add(key)
+    try {
+      await writeAtomic(keyToFile(this.root, key), JSON.stringify(value))
+    } catch (error) {
+      this.warnOnce(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, {
+        error: String(error),
+      })
+    }
+  }
+
+  async remove(key: string): Promise<void> {
+    this.cache.delete(key)
+    this.loaded.add(key)
+    await fs.unlink(keyToFile(this.root, key)).catch(() => undefined)
+  }
+
+  async scan(options: { prefix: string; limit?: number; after?: string }): Promise<{
+    entries: { key: string; value: unknown }[]
+    next?: string
+  }> {
+    const limit = options.limit ?? 100
+    const keys = new Set<string>(this.cache.keys())
+    for (const file of await listJsonFiles(this.root)) keys.add(fileToKey(this.root, file))
+    const matching = [...keys].filter((key) => key.startsWith(options.prefix)).sort()
+    const start = options.after ? matching.findIndex((key) => key > options.after!) : 0
+    const index = start === -1 ? matching.length : start
+    const slice = matching.slice(index, index + limit)
+    const entries: { key: string; value: unknown }[] = []
+    for (const key of slice) {
+      entries.push({ key, value: await this.get(key) })
+    }
+    // `next` is the last key in this page: the next call asks for keys after it.
+    const next = index + limit < matching.length ? slice[slice.length - 1] : undefined
+    return { entries, next }
+  }
+
+  private warnOnce(message: string, fields?: unknown): void {
+    if (this.wroteWarning) return
+    this.wroteWarning = true
+    this.onWarning?.(message, fields)
+  }
+}
