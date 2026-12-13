@@ -43,6 +43,16 @@ To work on the plugin locally, point OpenCode at this directory:
 Local directories must name the package directory, not a single file. Building from source requires Node.js 22.19 or
 newer. OpenCode V2 is the primary host; V1 1.18.29 and newer is supported from the same entrypoint.
 
+Options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `debug` | `false` | Log every hook and trigger decision |
+| `maxBlockTokens` | `4000` | Per-call cap for the injected block |
+| `maxReminders` | `2` | Stop-check reminders per run before closing incomplete |
+| `maxTraceEvents` | `2000` | In-memory trace cap for `/factory mine` |
+| `samplePrompts` | built-in | Prompts used by the `/factory check` intent dry run |
+
 ### Claude Code
 
 The same package ships a Claude Code plugin under `plugin/`. Build the package first, then load the plugin directory
@@ -86,17 +96,6 @@ The plugin's `userConfig` values are:
 
 The package also exposes `npm run test:claude`, which runs the mod's `claude plugin test` suite after a build.
 
-
-Options:
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `debug` | `false` | Log every hook and trigger decision |
-| `maxBlockTokens` | `4000` | Per-call cap for the injected block |
-| `maxReminders` | `2` | Stop-check reminders per run before closing incomplete |
-| `maxTraceEvents` | `2000` | In-memory trace cap for `/factory mine` |
-| `samplePrompts` | built-in | Prompts used by the `/factory check` intent dry run |
-
 ### Codex
 
 The Codex adapter (Codex CLI 0.177.4+) runs the same core inside an MCP-owned daemon, with a
@@ -127,7 +126,6 @@ Start with the interview, or load an existing factory directly:
 | `/factory mine` | Draft a factory from the plugin's own trace of this session, then replay the draft against the trace. |
 | `/factory list` | Both libraries: id, scope, stage, triggers, trust, lint and usability. |
 | `/factory status [id]` | Active factories in injection order, with current step, done steps and evidence. |
-| `/factory show [id]` | Show the full playbook and closing checks, and force a full injection on the next model call. |
 | `/factory why [id]` | Why each factory was injected: mode, matched rule, evidence and timestamp. Also names intent matches suppressed by negation or an exclude rule. |
 | `/factory pause [id\|--all]` | Suspend one factory or all active factories without closing them. |
 | `/factory resume [id\|--all]` | Restore paused factories. |
@@ -135,21 +133,18 @@ Start with the interview, or load an existing factory directly:
 | `/factory off [id\|--all]` | Close as abandoned. |
 | `/factory check [id]` | Lint one or all factories; with no id, also dry-run the intent matcher against sample text. |
 | `/factory report [--json]` | Cross-session scoreboard from every persisted ledger: activations by mode, outcomes, the most-missed closing step, reminders, injections and the attested-vs-observed ratio. |
-| `/factory forget <session-id\|current>` | Remove one persisted ledger and its in-memory state. |
 | `/factory export [path]` | Write this session's redacted trace as JSONL. Move it to `<id>/tests/*.jsonl` to use it as a replay fixture. |
 | `/factory approve <id>` / `revoke <id>` | Approve a repo factory for this project and this content hash, or revoke it. |
 
 ### Tools
 
-The three factory tools are offered only while a factory is active. Codex cannot hide tools
-dynamically, so its MCP server also exposes `factory_command`, which stays idle until called:
+Three tools are offered only while a factory is active:
 
 | Tool | Effect |
 | --- | --- |
 | `factory_step` | Record step progress, an attestation, or a blocked/conflicting step. |
 | `factory_show` | Return the full playbook and force a full injection on the next model call. |
 | `factory_brief` | Return the steps and closing checks a subagent brief must carry. |
-| `factory_command` | Codex only: run a `/factory` command because Codex prompts cannot execute a program. |
 
 ### Command-line check
 
