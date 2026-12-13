@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest"
+import { CodexAdapter } from "../src/adapters/codex/adapter.js"
+import {
+  createCodexState,
+  isChildWindowOpen,
+  rememberText,
+  sessionFor,
+} from "../src/adapters/codex/state.js"
+import { contentHash } from "../src/core/hash.js"
+import { Openfactories } from "../src/core/openfactories.js"
+import { canonicalKey } from "../src/core/paths.js"
+import {
+  TestHost,
+  cleanup,
+  explicitFactory,
+  factoryText,
+  workspace,
+  writeRepoFactory,
+} from "./helpers.js"
+
+async function setup(factory = explicitFactory()) {
+  const base = await workspace()
+  const hash = contentHash(factory)
+  await writeRepoFactory(base.root, "coding", factory)
+  const host = new TestHost(base.root, base.home, base.builtin)
+  host.storageMap.set("trust", { [canonicalKey(base.root)]: { coding: hash } })
+  const state = createCodexState()
+
+  host.isChildSession = async (sessionID) => isChildWindowOpen(state, sessionID)
+  host.parentSessionID = async (sessionID) => sessionID
+  host.hasPendingInput = async (sessionID) => {
+    const session = state.sessions.get(sessionID)
+    return Boolean(session?.pendingInputUntil && host.now() <= session.pendingInputUntil)
+  }
+  host.submitPrompt = async (sessionID, text, delivery) => {
+    const session = sessionFor(state, sessionID, base.root, host.now())
+    rememberText(session.queuedPrompts, text)
+    rememberText(session.expectedPrompts, text)
+    host.prompts.push({ sessionID, text, delivery })
+  }
+  host.info = async (sessionID, text) => {
+    const session = sessionFor(state, sessionID, base.root, host.now())
+    session.pendingInfo.push(text)
+    host.infos.push({ sessionID, text })
+  }
+
+  const core = new Openfactories(host)
+  await core.initialize()
+  const adapter = new CodexAdapter(core, state)
+  return { ...base, host, core, adapter, state }
+}
+
+describe("Codex hook policy", () => {
+  it("loads explicitly, injects, reminds at Stop and closes a complete run", async () => {
+    const context = await setup()
+    try {
+      const { adapter, host, core, root } = context
+      const base = { session_id: "s1", cwd: root }
+
+      expect(await adapter.handleHook("SessionStart", { ...base, source: "startup" })).toEqual({})
+
+      const load = await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      expect(load.isError).not.toBe(true)
+      expect(load.content).toContain("Continue with the coding factory")
+
+      const prompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+      expect(prompt.additionalContext).toContain('<factory id="coding"')
+      expect(prompt.hookSpecificOutput?.additionalContext).toBe(prompt.additionalContext)
+
+      const step = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
+      expect(step.isError).not.toBe(true)
+      expect(step.content).toContain("Recorded step 1")
+
+      const stop = await adapter.handleHook("Stop", base)
+      expect(stop.decision).toBe("block")
+      expect(stop.reason).toContain("closing steps are still open")
+
+      host.advance(2_000)
+      const second = await adapter.handleHook("Stop", { ...base, stop_hook_active: true })
+      expect(second.decision).toBeUndefined()
+      expect(core.getLedger("s1")?.runs.coding?.reminders).toBe(1)
+
+      await adapter.handleHook("PreToolUse", {
+        ...base,
+        tool_name: "shell",
+        tool_use_id: "call-shell",
+        tool_input: { command: "npm test", cwd: root },
+      })
+      await adapter.handleHook("PostToolUse", {
+        ...base,
+        tool_name: "shell",
+        tool_use_id: "call-shell",
+        tool_response: { exit_code: 0, stdout: "ok" },
+      })
+      await adapter.handleTool("factory_step", { step: 4, status: "attested" }, { session: "s1" })
+
+      host.advance(2_000)
+      const done = await adapter.handleHook("Stop", base)
+      expect(done.decision).toBeUndefined()
+      expect(done.systemMessage).toContain("closed these runs as complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("activates from a tool state trigger and suppresses injection inside a subagent window", async () => {
+    const stateFactory = factoryText({
+      intent: "",
+      state:
+        '    state:\n      - id: first-source-edit\n        on: tool\n        tools: ["apply_patch"]\n        path: { include: ["src/**"] }\n',
+    })
+    const context = await setup(stateFactory)
+    try {
+      const { adapter, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "make the change" })
+
+      const before = await adapter.handleHook("PreToolUse", {
+        ...base,
+        tool_name: "apply_patch",
+        tool_use_id: "call-1",
+        tool_input: { patch: "*** Begin Patch\n*** Update File: src/a.ts\n*** End Patch" },
+      })
+      expect(before.additionalContext).toContain('<factory id="coding"')
+
+      const turnBefore = context.core.getLedger("s1")?.turn
+      await adapter.handleHook("SubagentStart", base)
+      const inside = await adapter.handleHook("PreToolUse", {
+        ...base,
+        tool_name: "apply_patch",
+        tool_use_id: "call-2",
+        tool_input: { patch: "*** Begin Patch\n*** Update File: src/b.ts\n*** End Patch" },
+      })
+      expect(inside.additionalContext).toBeUndefined()
+
+      const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
+      expect(rejected.isError).toBe(true)
+      expect(rejected.content).toContain("delegated Codex subagent")
+
+      const childPrompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "child work" })
+      expect(childPrompt.additionalContext).toBeUndefined()
+      expect(context.core.getLedger("s1")?.turn).toBe(turnBefore)
+
+      await adapter.handleHook("SubagentStop", base)
+      const after = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "back to the parent" })
+      expect(after.additionalContext).toContain('<factory id="coding"')
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("honours PermissionRequest and stop_hook_active", async () => {
+    const context = await setup()
+    try {
+      const { adapter, host, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+
+      await adapter.handleHook("PermissionRequest", base)
+      host.advance(1_000)
+      const suppressed = await adapter.handleHook("Stop", base)
+      expect(suppressed.decision).toBeUndefined()
+
+      await adapter.handleHook("PostToolUse", {
+        ...base,
+        tool_name: "update_plan",
+        tool_use_id: "call-plan",
+        tool_response: "ok",
+      })
+      host.advance(2_000)
+      const blocked = await adapter.handleHook("Stop", base)
+      expect(blocked.decision).toBe("block")
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("delivers read-only command output as systemMessage without observing its own tool", async () => {
+    const context = await setup()
+    try {
+      const { adapter, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+
+      const report = await adapter.handleTool("factory_command", { args: "report" }, { session: "s1" })
+      expect(report.content).toContain("Shown to the user")
+      const post = await adapter.handleHook("PostToolUse", {
+        ...base,
+        tool_name: "mcp__openfactories__factory_command",
+        tool_use_id: "call-command",
+        tool_response: "ok",
+      })
+      expect(post.systemMessage).toContain("Openfactories report")
+    } finally {
+      await cleanup(context)
+    }
+  })
+})

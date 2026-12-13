@@ -1,0 +1,138 @@
+import { Readable, Writable } from "node:stream"
+import { describe, expect, it } from "vitest"
+import { CodexAdapter } from "../src/adapters/codex/adapter.js"
+import { CodexMcpServer, MCP_INSTRUCTIONS, MCP_TOOLS, runMcpServer } from "../src/adapters/codex/mcp.js"
+import { createCodexState, sessionFor } from "../src/adapters/codex/state.js"
+import { Openfactories } from "../src/core/openfactories.js"
+import { TestHost, cleanup, workspace } from "./helpers.js"
+
+interface RpcResponse {
+  id?: string | number
+  result?: Record<string, unknown>
+  error?: { code: number; message: string }
+}
+
+describe("Codex MCP server", () => {
+  it("implements initialize, tools/list and tools/call over JSON-RPC", async () => {
+    const calls: { name: string; args: Record<string, unknown>; meta: unknown }[] = []
+    const server = new CodexMcpServer(async (name, args, meta) => {
+      calls.push({ name, args, meta })
+      return { content: `ok ${name}`, isError: name === "factory_show" }
+    })
+
+    const init = (await server.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18" },
+    })) as RpcResponse
+    expect(init.result?.protocolVersion).toBe("2025-06-18")
+    expect(init.result?.instructions).toBe(MCP_INSTRUCTIONS)
+    expect((init.result?.capabilities as { tools?: unknown }).tools).toBeDefined()
+
+    const list = (await server.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as RpcResponse
+    const tools = list.result?.tools as { name: string }[]
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "factory_step",
+      "factory_show",
+      "factory_brief",
+      "factory_command",
+    ])
+    expect(MCP_INSTRUCTIONS.length).toBeGreaterThan(0)
+
+    const call = (await server.handle({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "factory_step", arguments: { step: 1, status: "done" }, _meta: { thread_id: "t1" } },
+    })) as RpcResponse
+    expect(call.result?.isError).toBeUndefined()
+    expect((call.result?.content as { text: string }[])[0]!.text).toBe("ok factory_step")
+    expect(calls[0]?.meta).toEqual({ thread_id: "t1" })
+
+    const errorCall = (await server.handle({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "factory_show", arguments: {} },
+    })) as RpcResponse
+    expect(errorCall.result?.isError).toBe(true)
+
+    const missing = (await server.handle({ jsonrpc: "2.0", id: 5, method: "nope" })) as RpcResponse
+    expect(missing.error?.code).toBe(-32601)
+
+    expect(await server.handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined()
+    expect(MCP_TOOLS).toHaveLength(4)
+  })
+
+  it("frames newline-delimited JSON over stdio", async () => {
+    const chunks: string[] = []
+    const output = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(String(chunk))
+        callback()
+      },
+    })
+    const input = Readable.from([
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`,
+    ])
+    await runMcpServer({
+      input,
+      output,
+      callTool: async () => ({ content: "unused" }),
+    })
+    const responses = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as RpcResponse)
+    expect(responses).toHaveLength(2)
+    expect(responses[0]?.result?.serverInfo).toBeDefined()
+    expect((responses[1]?.result?.tools as { name: string }[]).map((tool) => tool.name)).toContain(
+      "factory_command",
+    )
+  })
+})
+
+describe("Codex tool session resolution", () => {
+  it("uses an explicit or meta id, then one open turn, and refuses to guess between sessions", async () => {
+    const base = await workspace()
+    try {
+      const state = createCodexState()
+      const host = new TestHost(base.root, base.home, base.builtin)
+      const core = new Openfactories(host)
+      await core.initialize()
+      const adapter = new CodexAdapter(core, state)
+
+      expect(adapter.resolveSession()).toEqual({ sessionID: "codex-default" })
+
+      const first = sessionFor(state, "s1", base.root, host.now())
+      first.openTurn = { id: "t1", at: host.now() }
+      expect(adapter.resolveSession()).toEqual({ sessionID: "s1" })
+      expect(adapter.resolveSession({ explicit: "manual" })).toEqual({ sessionID: "manual" })
+      expect(adapter.resolveSession({ meta: { thread_id: "from-meta" } })).toEqual({ sessionID: "from-meta" })
+
+      const second = sessionFor(state, "s2", base.root, host.now())
+      second.openTurn = { id: "t2", at: host.now() }
+      const ambiguous = adapter.resolveSession()
+      expect(ambiguous.error).toContain("More than one Codex turn")
+
+      first.openTurn = undefined
+      second.openTurn = undefined
+      const ambiguousRecent = adapter.resolveSession()
+      expect(ambiguousRecent.error).toContain("More than one Codex session")
+
+      const listed = await adapter.handleTool("factory_command", { args: "list" }, { session: "s1" })
+      expect(listed.isError).not.toBe(true)
+      const noFactory = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
+      expect(noFactory.isError).toBe(true)
+      expect(noFactory.content).toContain("No factory")
+      const unknown = await adapter.handleTool("factory_nope", {})
+      expect(unknown.isError).toBe(true)
+    } finally {
+      await cleanup(base)
+    }
+  })
+})

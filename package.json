@@ -4,7 +4,10 @@
   "description": "Openfactories: triggerable skill playbooks for OpenCode",
   "main": "./dist/index.js",
   "bin": {
-    "openfactories": "./dist/cli.js"
+    "openfactories": "./dist/cli.js",
+    "openfactories-host": "./dist/bin/openfactories-host.js",
+    "openfactories-hook": "./dist/bin/openfactories-hook.js",
+    "openfactories-mcp": "./dist/bin/openfactories-mcp.js"
   },
   "scripts": {
     "test": "vitest run",
@@ -56,6 +59,7 @@
   "files": [
     "dist",
     "factories",
+    "codex",
     "README.md",
     "LICENSE",
     "CONTRIBUTING.md",

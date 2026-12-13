@@ -53,6 +53,14 @@ Options:
 | `maxTraceEvents` | `2000` | In-memory trace cap for `/factory mine` |
 | `samplePrompts` | built-in | Prompts used by the `/factory check` intent dry run |
 
+### Codex
+
+The Codex adapter runs the same core inside a project-local daemon (`openfactories-host`), with a
+one-shot hook client (`openfactories-hook`) and an MCP stdio server (`openfactories-mcp`). Install
+the MCP server, the prompt file and the hooks from [`codex/`](codex/README.md), then review the
+hooks with `/hooks` before using them. On Codex, `/factory` is a prompt file that calls the
+`factory_command` tool; the block arrives through the tool result and the following `PostToolUse`.
+
 ## Usage
 
 Start with the interview, or load an existing factory directly:
@@ -85,13 +93,15 @@ Start with the interview, or load an existing factory directly:
 
 ### Tools
 
-Three tools are offered only while a factory is active:
+The three factory tools are offered only while a factory is active. Codex cannot hide tools
+dynamically, so its MCP server also exposes `factory_command`, which stays idle until called:
 
 | Tool | Effect |
 | --- | --- |
 | `factory_step` | Record step progress, an attestation, or a blocked/conflicting step. |
 | `factory_show` | Return the full playbook and force a full injection on the next model call. |
 | `factory_brief` | Return the steps and closing checks a subagent brief must carry. |
+| `factory_command` | Codex only: run a `/factory` command because Codex prompts cannot execute a program. |
 
 ### Command-line check
 

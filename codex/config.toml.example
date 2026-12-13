@@ -1,0 +1,8 @@
+# Add this to ~/.codex/config.toml (or %USERPROFILE%\.codex\config.toml).
+# Replace the path with the absolute path to the installed openfactories package.
+
+[mcp_servers.openfactories]
+command = "node"
+args = ["/absolute/path/to/openfactories/dist/bin/openfactories-mcp.js"]
+startup_timeout_sec = 10
+tool_timeout_sec = 60
