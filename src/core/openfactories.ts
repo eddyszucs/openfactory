@@ -876,6 +876,24 @@ export class Openfactories {
         return { output: renderStatus(ledger, this.stopCheckAvailable, tokens[1]) }
       case "why":
         return { output: renderWhy(ledger, tokens[1]) }
+      case "show": {
+        const resolved = this.resolveRun(ledger, tokens[1])
+        if (!resolved.run) return { output: resolved.error ?? "No active factory." }
+        const run = resolved.run
+        let force = this.forceFull.get(ledger.sessionID)
+        if (!force) {
+          force = new Set()
+          this.forceFull.set(ledger.sessionID, force)
+        }
+        force.add(run.factory.id)
+        await this.persist(ledger)
+        const closing = run.factory.closing
+          .map((entry) => `- ${entry.step} ${entry.id}${entry.verify ? " (verified)" : " (attest)"}`)
+          .join("\n")
+        return {
+          output: `${run.factory.body}\n\n## Closing step checks\n${closing}\n\nThe full playbook will be injected again on the next model call.`,
+        }
+      }
       case "pause": {
         const result = this.pauseOrResume(ledger, tokens.slice(1), "pause")
         await this.persist(ledger)
@@ -908,6 +926,12 @@ export class Openfactories {
         return this.mine(ledger)
       case "report":
         return { output: await this.report(tokens.includes("--json")) }
+      case "forget": {
+        const target = tokens[1] === "current" ? ledger.sessionID : tokens[1]
+        if (!target) return { output: "Usage: /factory forget <session-id|current>" }
+        await this.forgetSession(target)
+        return { output: `Forgot the persisted ledger and in-memory state for ${target}.` }
+      }
       case "export":
         return { output: await this.exportTrace(ledger, tokens[1]) }
       default:

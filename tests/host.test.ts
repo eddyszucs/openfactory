@@ -1,0 +1,142 @@
+import { promises as fs } from "node:fs"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
+import { startCodexDaemon } from "../src/adapters/codex/daemon.js"
+import { requestJson } from "../src/adapters/codex/discovery.js"
+import { FileStorage } from "../src/adapters/codex/storage.js"
+import { contentHash } from "../src/core/hash.js"
+import { canonicalKey } from "../src/core/paths.js"
+import { cleanup, explicitFactory, workspace, writeRepoFactory } from "./helpers.js"
+
+async function prepare() {
+  const base = await workspace()
+  const data = path.join(path.dirname(base.root), "data")
+  const factory = explicitFactory()
+  await writeRepoFactory(base.root, "coding", factory)
+  await fs.mkdir(data, { recursive: true })
+  await fs.writeFile(
+    path.join(data, "trust.json"),
+    JSON.stringify({ [canonicalKey(base.root)]: { coding: contentHash(factory) } }),
+    "utf8",
+  )
+  return { base, data, factory }
+}
+
+describe("Codex host daemon", () => {
+  it("authenticates, routes hooks and MCP calls, and restores a persisted ledger", async () => {
+    const { base, data } = await prepare()
+    let daemon: Awaited<ReturnType<typeof startCodexDaemon>> | undefined
+    try {
+      daemon = await startCodexDaemon({
+        projectDirectory: base.root,
+        dataDirectory: data,
+        home: base.home,
+        builtinFactoriesDir: base.builtin,
+        logger: () => undefined,
+      })
+      const url = `http://127.0.0.1:${daemon.discovery.port}`
+
+      const unauthorized = await requestJson(`${url}/health`)
+      expect(unauthorized.status).toBe(401)
+
+      const health = await requestJson(`${url}/health`, { token: daemon.discovery.token })
+      expect(health.status).toBe(200)
+      expect((health.body as { project: string }).project).toContain(path.basename(base.root))
+
+      const start = await requestJson(`${url}/hook/SessionStart`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { session_id: "s1", cwd: base.root, source: "startup" },
+      })
+      expect(start.status).toBe(200)
+
+      const load = await requestJson(`${url}/mcp/factory_command`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { arguments: { args: "coding" }, session: "s1" },
+      })
+      expect(load.status).toBe(200)
+      expect((load.body as { isError?: boolean }).isError).not.toBe(true)
+
+      await requestJson(`${url}/hook/UserPromptSubmit`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { session_id: "s1", turn_id: "turn-1", cwd: base.root, prompt: "continue" },
+      })
+      const inject = await requestJson(`${url}/inject`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { sessionID: "s1" },
+      })
+      expect((inject.body as { injection?: { text: string } }).injection?.text).toContain('<factory id="coding"')
+
+      await requestJson(`${url}/hook/SessionEnd`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { session_id: "s1", cwd: base.root },
+      })
+      await daemon.close()
+      daemon = undefined
+
+      daemon = await startCodexDaemon({
+        projectDirectory: base.root,
+        dataDirectory: data,
+        home: base.home,
+        builtinFactoriesDir: base.builtin,
+        logger: () => undefined,
+      })
+      const restored = await requestJson(`http://127.0.0.1:${daemon.discovery.port}/inject`, {
+        method: "POST",
+        token: daemon.discovery.token,
+        body: { sessionID: "s1" },
+      })
+      expect((restored.body as { injection?: { text: string } }).injection?.text).toContain('<factory id="coding"')
+
+      const ledger = await new FileStorage(data).get("ledger/s1")
+      expect((ledger as { runs?: Record<string, unknown> }).runs?.coding).toBeDefined()
+    } finally {
+      if (daemon) await daemon.close()
+      await cleanup(base)
+    }
+  })
+
+  it("persists JSON with atomic files and scans keys in order", async () => {
+    const base = await workspace()
+    const data = path.join(path.dirname(base.root), "storage")
+    try {
+      const storage = new FileStorage(data)
+      await storage.set("ledger/s2", { sessionID: "s2" })
+      await storage.set("ledger/s1", { sessionID: "s1" })
+      await storage.set("trust", { project: { coding: "abc" } })
+
+      expect(await storage.get("ledger/s1")).toEqual({ sessionID: "s1" })
+      expect(await new FileStorage(data).get("ledger/s2")).toEqual({ sessionID: "s2" })
+
+      const first = await storage.scan({ prefix: "ledger/", limit: 1 })
+      expect(first.entries.map((entry) => entry.key)).toEqual(["ledger/s1"])
+      expect(first.next).toBe("ledger/s1")
+      const second = await storage.scan({ prefix: "ledger/", after: first.next, limit: 10 })
+      expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/s2"])
+
+      await storage.remove("ledger/s1")
+      expect(await storage.get("ledger/s1")).toBeUndefined()
+    } finally {
+      await cleanup(base)
+    }
+  })
+
+  it("keeps a failed write in memory instead of crashing the core", async () => {
+    const base = await workspace()
+    const blocked = path.join(path.dirname(base.root), "not-a-directory")
+    try {
+      await fs.writeFile(blocked, "x", "utf8")
+      const warnings: string[] = []
+      const storage = new FileStorage(blocked, (message) => warnings.push(message))
+      await storage.set("ledger/s1", { sessionID: "s1" })
+      expect(await storage.get("ledger/s1")).toEqual({ sessionID: "s1" })
+      expect(warnings).toHaveLength(1)
+    } finally {
+      await cleanup(base)
+    }
+  })
+})
