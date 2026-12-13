@@ -791,14 +791,22 @@ export class CodexAdapter {
    */
   private userAskedForCommand(session: CodexSessionState, verb: string, id?: string, step?: string): boolean {
     const prompt = session.lastUserPrompt ?? ""
-    if (!new RegExp(`(?:^|\\s)/factory\\s+${verb}\\b`, "i").test(prompt)) return false
+    const escapedVerb = verb.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    // A TUI can expand prompts/factory.md before the prompt hook sees it, so
+    // accept either the raw /factory command or the prompt-file marker plus
+    // the same arguments.
+    const raw = new RegExp(`(?:^|\\s)/factory\\s+${escapedVerb}\\b`, "i").test(prompt)
+    const expanded =
+      /Call the Openfactories\s+`?factory_command`?\s+tool/i.test(prompt) &&
+      new RegExp(`\\b${escapedVerb}\\b`, "i").test(prompt)
+    if (!raw && !expanded) return false
     if (verb === "skip" && step) {
       const escapedStep = step.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      if (!new RegExp(`/factory\\s+skip\\b[^\\n]*\\b${escapedStep}\\b`, "i").test(prompt)) return false
+      if (!new RegExp(`\\b${escapedStep}\\b`).test(prompt)) return false
     }
     if (!id || verb === "new") return true
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`/factory\\s+${verb}\\b[^\\n]*\\b${escaped}\\b`, "i").test(prompt)
+    return new RegExp(`\\b${escaped}\\b`, "i").test(prompt)
   }
 
   async handleTool(

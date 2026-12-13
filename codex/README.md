@@ -4,7 +4,8 @@ This directory packages the Codex adapter for Codex CLI **0.177.4+** (the releas
 `hooks` is stable and exposes all fourteen hook events). It adds an MCP stdio server, one-shot
 hook clients and a prompt file for `/factory`. The long-lived daemon owns the same `src/core` the
 OpenCode adapters use, so evidence, the trace and the injection budget survive short-lived hook
-processes.
+processes. Host facts and the no-model smoke test are recorded in
+[`VERIFICATION.md`](VERIFICATION.md).
 
 ## Install
 
@@ -30,9 +31,10 @@ processes.
    The MCP server is long-lived and owns the daemon. It writes `daemon.json`, and the short-lived
    hooks attach to it. `required = true` makes Codex start it during session init, before
    `SessionStart` and `UserPromptSubmit` run; without it a `codex exec` turn can reach the prompt
-   hook before the daemon exists. On Windows that is also why the hook client never spawns a
-   daemon: Codex's hook runner waits for the hook's process tree, and a detached daemon child would
-   keep the session from moving past `SessionStart`.
+   hook before the daemon exists. Remove `required` if you prefer the session to start without the
+   daemon; the hooks then fail open and MCP tools report an install error. On Windows that is also
+   why the hook client never spawns a daemon: Codex's hook runner waits for the hook's process
+   tree, and a detached daemon child would keep the session from moving past `SessionStart`.
 
    For a non-interactive `codex exec` run, add `default_tools_approval_mode = "approve"` under the
    server table or pass `--dangerously-bypass-approvals-and-sandbox`. Interactive runs should keep
@@ -138,10 +140,14 @@ name is never overwritten or removed. The registry change hook re-synchronises t
   stop block (`stop_hook_active`) never blocks again and does not spend another reminder. When the
   injection fingerprint changed, the block is prepended to the block reason so an intent or
   state-triggered run reaches the continuation.
-- Completion and incomplete reports ride on the `Stop` output's `systemMessage`.
+- Completion and incomplete reports ride on the `Stop` output's `systemMessage`. It is treated as
+  user-visible only; the adapter never depends on it for model context.
 - Hosted tools such as web search are not covered by hooks.
 - `/factory new` uses MCP elicitation when the client advertises it; otherwise it falls back to
   conversation questions.
+- Custom prompts expand in the interactive TUI. `codex exec` treats `/factory ...` as literal
+  text; use a direct instruction such as "run factory_command with args coding" or call the MCP
+  tool in a non-interactive run.
 - `factory_command` is state-changing, so Codex may ask the user before running it. That is
   intentional; `default_tools_approval_mode = "approve"` is only for trusted automation.
 - The exact hook payload is verified against Codex 0.177.4. Older releases exposed only

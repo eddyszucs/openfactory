@@ -304,6 +304,14 @@ describe("Codex hook policy", () => {
       )
       expect(allowed.isError).not.toBe(true)
       expect(allowed.content).toContain("not required")
+
+      await adapter.handleHook("UserPromptSubmit", {
+        ...base,
+        prompt: "Call the Openfactories `factory_command` tool with `args` set to:\n\npause coding",
+      })
+      const paused = await adapter.handleTool("factory_command", { args: "pause coding" }, { session: "s1" })
+      expect(paused.isError).not.toBe(true)
+      expect(paused.content).toContain("Paused")
     } finally {
       await cleanup(context)
     }
