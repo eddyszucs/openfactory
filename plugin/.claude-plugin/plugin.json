@@ -1,0 +1,12 @@
+{
+  "name": "openfactories",
+  "version": "0.1.0",
+  "description": "Triggerable factory playbooks with closing-step verification for Claude Code",
+  "author": {
+    "name": "Eduárd Szűcs",
+    "url": "https://github.com/eddyszucs"
+  },
+  "homepage": "https://github.com/eddyszucs/openfactory",
+  "repository": "https://github.com/eddyszucs/openfactory",
+  "license": "MIT"
+}

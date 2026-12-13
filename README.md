@@ -43,6 +43,27 @@ To work on the plugin locally, point OpenCode at this directory:
 Local directories must name the package directory, not a single file. Building from source requires Node.js 22.19 or
 newer. OpenCode V2 is the primary host; V1 1.18.29 and newer is supported from the same entrypoint.
 
+### Claude Code
+
+The same package ships a Claude Code plugin under `plugin/`. Build the package first, then load the plugin directory
+for a session:
+
+```bash
+npm run build
+claude --plugin-dir ./plugin
+```
+
+For a persistent install, add `plugin/` to a plugin marketplace or install it from a local path with the `claude plugin`
+commands. The hooks module is a thin client: the first Claude Code session in a project starts a long-lived Node host
+process, which owns the core and persists ledgers and trust under `<project>/.claude/openfactories/`. The daemon listens
+on `127.0.0.1` with a per-process bearer token and is stopped when the session's mod process exits.
+
+Claude Code gets the same `/factory` command, the three factory tools, prompt intent and state triggers, prompt-section
+injection with cache invalidation, and the stop check with reminders. Skills are not registered in this adapter, so use
+`/factory <id>` or let a trigger inject the playbook. Child sessions are never injected; their tool evidence is mirrored
+into the parent so closing checks and `factory_brief` still work.
+
+
 Options:
 
 | Option | Default | Meaning |
@@ -52,6 +73,14 @@ Options:
 | `maxReminders` | `2` | Stop-check reminders per run before closing incomplete |
 | `maxTraceEvents` | `2000` | In-memory trace cap for `/factory mine` |
 | `samplePrompts` | built-in | Prompts used by the `/factory check` intent dry run |
+
+### Codex
+
+The Codex adapter runs the same core inside a project-local daemon (`openfactories-host`), with a
+one-shot hook client (`openfactories-hook`) and an MCP stdio server (`openfactories-mcp`). Install
+the MCP server, the prompt file and the hooks from [`codex/`](codex/README.md), then review the
+hooks with `/hooks` before using them. On Codex, `/factory` is a prompt file that calls the
+`factory_command` tool; the block arrives through the tool result and the following `PostToolUse`.
 
 ## Usage
 
@@ -85,13 +114,15 @@ Start with the interview, or load an existing factory directly:
 
 ### Tools
 
-Three tools are offered only while a factory is active:
+The three factory tools are offered only while a factory is active. Codex cannot hide tools
+dynamically, so its MCP server also exposes `factory_command`, which stays idle until called:
 
 | Tool | Effect |
 | --- | --- |
 | `factory_step` | Record step progress, an attestation, or a blocked/conflicting step. |
 | `factory_show` | Return the full playbook and force a full injection on the next model call. |
 | `factory_brief` | Return the steps and closing checks a subagent brief must carry. |
+| `factory_command` | Codex only: run a `/factory` command because Codex prompts cannot execute a program. |
 
 ### Command-line check
 

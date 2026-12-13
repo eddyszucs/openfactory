@@ -1,0 +1,212 @@
+import { promises as fs } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { startHostDaemon, type HostDaemon } from "../src/adapters/host/daemon.js"
+import { MAX_BODY_BYTES } from "../src/adapters/host/protocol.js"
+import { createFileStorage } from "../src/adapters/host/storage.js"
+import { parseObserved } from "../src/adapters/host/validate.js"
+import { explicitFactory, writeGlobalFactory } from "./helpers.js"
+
+const cleanup: (() => Promise<void>)[] = []
+
+afterEach(async () => {
+  while (cleanup.length > 0) {
+    const fn = cleanup.pop()
+    if (fn) await fn().catch(() => undefined)
+  }
+})
+
+async function workspace(): Promise<{ root: string; home: string; base: string }> {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-host-"))
+  const root = path.join(base, "repo")
+  const home = path.join(base, "home")
+  await fs.mkdir(root, { recursive: true })
+  await fs.mkdir(home, { recursive: true })
+  cleanup.push(async () => fs.rm(base, { recursive: true, force: true }))
+  return { root, home, base }
+}
+
+async function daemonFor(factory = true): Promise<{ daemon: HostDaemon; root: string; home: string }> {
+  const { root, home } = await workspace()
+  if (factory) await writeGlobalFactory(home, "coding", explicitFactory())
+  const daemon = await startHostDaemon({
+    root,
+    home,
+    token: "test-token",
+    port: 0,
+    version: "test",
+  })
+  cleanup.push(async () => daemon.close())
+  return { daemon, root, home }
+}
+
+async function post(
+  daemon: HostDaemon,
+  route: string,
+  body: unknown,
+  token = daemon.token,
+): Promise<{ status: number; json: any }> {
+  const response = await fetch(`${daemon.url}${route}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  })
+  return { status: response.status, json: await response.json() }
+}
+
+describe("Claude host daemon", () => {
+  it("requires the bearer token and reports health", async () => {
+    const { daemon } = await daemonFor()
+    const rejected = await fetch(`${daemon.url}/health`, {
+      headers: { authorization: "Bearer wrong" },
+    })
+    expect(rejected.status).toBe(401)
+
+    const health = await fetch(`${daemon.url}/health`, {
+      headers: { authorization: `Bearer ${daemon.token}` },
+    })
+    expect(health.status).toBe(200)
+    const payload = (await health.json()) as any
+    expect(payload.ok).toBe(true)
+    expect(payload.version).toBe("test")
+    expect(payload.projects).toHaveLength(1)
+  })
+
+  it("loads a global factory, injects it, and returns a closing-step reminder", async () => {
+    const { daemon } = await daemonFor()
+
+    const command = await post(daemon, "/command", { sessionID: "s1", args: "coding" })
+    expect(command.status).toBe(200)
+    expect(command.json.result.prompt).toContain("coding factory")
+
+    const injection = await post(daemon, "/inject", {
+      sessionID: "s1",
+      projectDirectory: daemon.projectRoot,
+    })
+    expect(injection.json.injection.activeFactoryIDs).toContain("coding")
+    expect(injection.json.injection.text).toContain('<factory id="coding"')
+
+    const end = await post(daemon, "/turn-end", { sessionID: "s1" })
+    expect(end.status).toBe(200)
+    expect(end.json.reminder).toContain("closing")
+  })
+
+  it("routes tool calls and rejects a child session", async () => {
+    const { daemon } = await daemonFor()
+    await post(daemon, "/command", { sessionID: "s1", args: "coding" })
+
+    const step = await post(daemon, "/tool/factory_step", {
+      sessionID: "s1",
+      input: { step: 1, status: "done" },
+    })
+    expect(step.status).toBe(200)
+    expect(step.json.content).toContain("Recorded step 1")
+    expect(step.json.isError).toBeUndefined()
+
+    const invalid = await post(daemon, "/tool/factory_step", {
+      sessionID: "s1",
+      input: { step: 99, status: "done" },
+    })
+    expect(invalid.json.isError).toBe(true)
+
+    const child = await post(daemon, "/tool/factory_step", {
+      sessionID: "s1#agent:agent-1",
+      input: { step: 1, status: "done" },
+    })
+    expect(child.status).toBe(400)
+    expect(child.json.error).toContain("child")
+  })
+
+  it("caps a request body at 1 MiB", async () => {
+    const { daemon } = await daemonFor()
+    const response = await fetch(`${daemon.url}/event`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${daemon.token}`,
+      },
+      body: "x".repeat(MAX_BODY_BYTES + 1),
+    })
+    expect(response.status).toBe(413)
+  })
+
+  it("validates an observed event before it reaches the core", async () => {
+    const { daemon } = await daemonFor()
+    const bad = await post(daemon, "/event", { kind: "prompt", sessionID: "s1", text: "hi", origin: "nobody" })
+    expect(bad.status).toBe(400)
+
+    const good = await post(daemon, "/event", { kind: "prompt", sessionID: "s1", text: "hi", origin: "user" })
+    expect(good.status).toBe(200)
+  })
+
+  it("writes discovery data and removes it on close", async () => {
+    const { daemon, root } = await daemonFor()
+    const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
+    const value = JSON.parse(await fs.readFile(discovery, "utf8")) as { port: number; token: string; pid: number }
+    expect(value.port).toBe(daemon.port)
+    expect(value.token).toBe(daemon.token)
+    expect(value.pid).toBeGreaterThan(0)
+
+    await daemon.close()
+    await expect(fs.access(discovery)).rejects.toThrow()
+  })
+})
+
+describe("Claude host storage", () => {
+  it("scans lexicographically with a cursor and encodes child session ids", async () => {
+    const { root } = await workspace()
+    const storage = createFileStorage({ root: path.join(root, ".state") })
+    await storage.set("ledger/b", { value: "b" })
+    await storage.set("ledger/a", { value: "a" })
+    await storage.set("ledger/c", { value: "c" })
+    await storage.set("ledger/parent#agent:child", { value: "child" })
+    await storage.set("trust", { project: { coding: "hash" } })
+
+    const first = await storage.scan!({ prefix: "ledger/", limit: 2 })
+    expect(first.entries.map((entry) => entry.key)).toEqual(["ledger/a", "ledger/b"])
+    expect(first.next).toBe("ledger/c")
+
+    const second = await storage.scan!({ prefix: "ledger/", limit: 10, after: "ledger/b" })
+    expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/c", "ledger/parent#agent:child"])
+    expect(second.entries[1]?.value).toEqual({ value: "child" })
+    expect(second.next).toBeUndefined()
+
+    expect(await storage.get("ledger/parent#agent:child")).toEqual({ value: "child" })
+    expect(await storage.get("trust")).toEqual({ project: { coding: "hash" } })
+
+    await storage.remove("ledger/a")
+    expect(await storage.get("ledger/a")).toBeUndefined()
+  })
+})
+
+describe("Claude host event validation", () => {
+  it("rejects malformed events and strips unknown fields", () => {
+    expect(parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "other" })).toHaveProperty("error")
+    expect(parseObserved({ kind: "tool", sessionID: "s1", callID: "c", tool: "Read", phase: "later" })).toHaveProperty(
+      "error",
+    )
+    const parsed = parseObserved({
+      kind: "tool",
+      sessionID: "s1",
+      callID: "c",
+      tool: "Read",
+      phase: "before",
+      paths: ["src/a.ts"],
+      extra: true,
+    })
+    expect(parsed).toEqual({
+      event: {
+        kind: "tool",
+        sessionID: "s1",
+        callID: "c",
+        tool: "Read",
+        phase: "before",
+        paths: ["src/a.ts"],
+      },
+    })
+  })
+})
