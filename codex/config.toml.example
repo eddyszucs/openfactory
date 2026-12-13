@@ -4,5 +4,36 @@
 [mcp_servers.openfactories]
 command = "node"
 args = ["/absolute/path/to/openfactories/dist/bin/openfactories-mcp.js"]
-startup_timeout_sec = 10
+
+# Codex starts MCP servers from the session's project directory in interactive
+# use. Set cwd when the server must always see one project:
+# cwd = "/absolute/path/to/project"
+#
+# If CODEX_HOME is not the default, pass it through so hooks and this server
+# resolve the same daemon/ledger directory:
+# env = { CODEX_HOME = "C:/Users/me/.codex" }
+#
+# The MCP server owns the daemon and writes the discovery file the hooks use.
+# Hooks and tools then share one core, one ledger and one injection budget.
+
+startup_timeout_sec = 20
 tool_timeout_sec = 60
+# Required makes Codex start this server during session init, before
+# SessionStart and UserPromptSubmit hooks run. Without it the hooks can race
+# the daemon on a short-lived `codex exec` turn.
+required = true
+
+# MCP tool approval:
+#   auto   (default) reads the tool annotations. factory_show/factory_brief are
+#          read-only; factory_step/factory_command ask before running.
+#   prompt asks for every call.
+#   approve auto-approves every call.
+# Use "approve" only for non-interactive, already-trusted automation. It also
+# removes the human gate from /factory approve and /factory skip.
+# default_tools_approval_mode = "auto"
+
+# Opt in to generated Codex skills under $CODEX_HOME/skills:
+# OPENFACTORIES_CODEX_SKILLS=1
+#
+# Store ledgers in the repository instead of $CODEX_HOME:
+# OPENFACTORIES_CODEX_STATE=project

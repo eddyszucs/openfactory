@@ -18,6 +18,7 @@
     "check:factories": "node dist/cli.js check factories",
     "test:live": "node tests/live/acceptance.mjs",
     "test:live:smoke": "node tests/live/smoke.mjs",
+    "test:codex:mock": "node tests/live/codex-mock.mjs",
     "test:baseline": "node tests/live/baseline.mjs"
   },
   "keywords": [

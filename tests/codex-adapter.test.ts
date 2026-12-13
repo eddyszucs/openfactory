@@ -64,8 +64,8 @@ describe("Codex hook policy", () => {
       expect(load.content).toContain("Continue with the coding factory")
 
       const prompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
-      expect(prompt.additionalContext).toContain('<factory id="coding"')
-      expect(prompt.hookSpecificOutput?.additionalContext).toBe(prompt.additionalContext)
+      expect(prompt.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
+      expect(prompt.hookSpecificOutput?.hookEventName).toBe("UserPromptSubmit")
 
       const step = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
       expect(step.isError).not.toBe(true)
@@ -122,7 +122,7 @@ describe("Codex hook policy", () => {
         tool_use_id: "call-1",
         tool_input: { patch: "*** Begin Patch\n*** Update File: src/a.ts\n*** End Patch" },
       })
-      expect(before.additionalContext).toContain('<factory id="coding"')
+      expect(before.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
 
       const turnBefore = context.core.getLedger("s1")?.turn
       // spawn_agent and SubagentStart both announce the same child; a single
@@ -140,7 +140,7 @@ describe("Codex hook policy", () => {
         tool_use_id: "call-2",
         tool_input: { patch: "*** Begin Patch\n*** Update File: src/b.ts\n*** End Patch" },
       })
-      expect(inside.additionalContext).toBeUndefined()
+      expect(inside.hookSpecificOutput?.additionalContext).toBeUndefined()
 
       const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
       expect(rejected.isError).toBe(true)
@@ -150,12 +150,68 @@ describe("Codex hook policy", () => {
       expect(rejectedCommand.content).toContain("delegated Codex subagent")
 
       const childPrompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "child work" })
-      expect(childPrompt.additionalContext).toBeUndefined()
+      expect(childPrompt.hookSpecificOutput?.additionalContext).toBeUndefined()
       expect(context.core.getLedger("s1")?.turn).toBe(turnBefore)
 
       await adapter.handleHook("SubagentStop", base)
       const after = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "back to the parent" })
-      expect(after.additionalContext).toContain('<factory id="coding"')
+      expect(after.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("uses the real agent_id as a synthetic child session", async () => {
+    const context = await setup()
+    try {
+      const { adapter, root, core } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+      const turnBefore = core.getLedger("s1")?.turn
+
+      const child = "s1#agent:agent-1"
+      await adapter.handleHook("SubagentStart", {
+        ...base,
+        agent_id: "agent-1",
+        agent_type: "explorer",
+        turn_id: "turn-1",
+      })
+      expect(await adapter.isChildSession(child)).toBe(true)
+      expect(await adapter.parentSessionID(child)).toBe("s1")
+
+      const childTool = await adapter.handleHook("PreToolUse", {
+        ...base,
+        agent_id: "agent-1",
+        agent_type: "explorer",
+        tool_name: "apply_patch",
+        tool_use_id: "child-call",
+        tool_input: { patch: "*** Begin Patch\n*** Update File: src/a.ts\n*** End Patch" },
+      })
+      expect(childTool.hookSpecificOutput?.additionalContext).toBeUndefined()
+
+      const childPrompt = await adapter.handleHook("UserPromptSubmit", {
+        ...base,
+        agent_id: "agent-1",
+        agent_type: "explorer",
+        turn_id: "child-turn",
+        prompt: "child work",
+      })
+      expect(childPrompt.hookSpecificOutput?.additionalContext).toBeUndefined()
+      expect(core.getLedger("s1")?.turn).toBe(turnBefore)
+
+      const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: child })
+      expect(rejected.isError).toBe(true)
+
+      await adapter.handleHook("SubagentStop", {
+        ...base,
+        agent_id: "agent-1",
+        agent_type: "explorer",
+        turn_id: "turn-1",
+        stop_hook_active: false,
+      })
+      const after = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "back" })
+      expect(after.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
     } finally {
       await cleanup(context)
     }
@@ -188,6 +244,92 @@ describe("Codex hook policy", () => {
     }
   })
 
+  it("counts model request hooks and exposes them in /factory why", async () => {
+    const context = await setup()
+    try {
+      const { adapter, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleHook("PreModelRequest", {
+        ...base,
+        request_id: "r1",
+        turn_id: "t1",
+        attempt_number: 1,
+      })
+      await adapter.handleHook("PreModelRequest", {
+        ...base,
+        request_id: "r2",
+        turn_id: "t1",
+        attempt_number: 2,
+      })
+      await adapter.handleHook("PostModelRequest", {
+        ...base,
+        request_id: "r2",
+        turn_id: "t1",
+        attempt_number: 2,
+      })
+      const why = await adapter.handleTool("factory_command", { args: "why" }, { session: "s1" })
+      expect(why.content).toContain("Codex host diagnostics: 2 model requests, 1 response")
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("does not let the model approve, skip or forget without the user's own command", async () => {
+    const context = await setup()
+    try {
+      const { adapter, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+
+      const blockedSkip = await adapter.handleTool(
+        "factory_command",
+        { args: "skip coding 2 --reason model decided" },
+        { session: "s1" },
+      )
+      expect(blockedSkip.isError).toBe(true)
+      expect(blockedSkip.content).toContain("is a user action")
+
+      const blockedForget = await adapter.handleTool("factory_command", { args: "forget current" }, { session: "s1" })
+      expect(blockedForget.isError).toBe(true)
+
+      await adapter.handleHook("UserPromptSubmit", {
+        ...base,
+        prompt: "/factory skip coding 2 --reason user decided",
+      })
+      const allowed = await adapter.handleTool(
+        "factory_command",
+        { args: "skip coding 2 --reason user decided" },
+        { session: "s1" },
+      )
+      expect(allowed.isError).not.toBe(true)
+      expect(allowed.content).toContain("not required")
+    } finally {
+      await cleanup(context)
+    }
+  })
+
+  it("forgets a persisted ledger through /factory forget", async () => {
+    const context = await setup()
+    try {
+      const { adapter, core, host, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+      expect(await host.storage.get("ledger/s1")).toBeDefined()
+      expect(core.getLedger("s1")).toBeDefined()
+
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "/factory forget current" })
+      const forgotten = await adapter.handleTool("factory_command", { args: "forget current" }, { session: "s1" })
+      expect(forgotten.isError).not.toBe(true)
+      expect(forgotten.content).toContain("Forgot the persisted ledger")
+      expect(await host.storage.get("ledger/s1")).toBeUndefined()
+      expect(core.getLedger("s1")).toBeUndefined()
+    } finally {
+      await cleanup(context)
+    }
+  })
+
   it("delivers read-only command output as systemMessage without observing its own tool", async () => {
     const context = await setup()
     try {
@@ -195,6 +337,9 @@ describe("Codex hook policy", () => {
       const base = { session_id: "s1", cwd: root }
       await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
       await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+
+      const shown = await adapter.handleTool("factory_command", { args: "show" }, { session: "s1" })
+      expect(shown.content).toContain("## Closing step checks")
 
       const report = await adapter.handleTool("factory_command", { args: "report" }, { session: "s1" })
       expect(report.content).toContain("Shown to the user")

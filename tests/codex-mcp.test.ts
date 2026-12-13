@@ -63,6 +63,74 @@ describe("Codex MCP server", () => {
 
     expect(await server.handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined()
     expect(MCP_TOOLS).toHaveLength(4)
+    expect(MCP_TOOLS.find((tool) => tool.name === "factory_show")?.annotations?.readOnlyHint).toBe(true)
+    expect(MCP_TOOLS.find((tool) => tool.name === "factory_step")?.annotations?.readOnlyHint).toBe(false)
+  })
+
+  it("offers an MCP elicitation form when the client supports it", async () => {
+    let elicited: unknown
+    const server = new CodexMcpServer(
+      async () => ({
+        content: "Ask the interview questions.",
+        form: {
+          title: "New factory interview",
+          fields: [
+            { key: "job", title: "Repeatable job", type: "string", required: true },
+            {
+              key: "stage",
+              title: "Stage",
+              type: "string",
+              required: true,
+              options: [
+                { label: "work", value: "work" },
+                { label: "ship", value: "ship" },
+              ],
+            },
+          ],
+        },
+      }),
+      async (form) => {
+        elicited = form
+        return { job: "fix the tests", stage: "work" }
+      },
+    )
+    await server.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: { elicitation: {} } },
+    })
+    const call = (await server.handle({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "factory_command", arguments: { args: "new" } },
+    })) as RpcResponse
+    const text = (call.result?.content as { text: string }[])[0]!.text
+    expect(text).toContain("The user answered the interview form")
+    expect(text).toContain("fix the tests")
+    expect(elicited).toBeDefined()
+  })
+
+  it("falls back to conversation when elicitation is unavailable", async () => {
+    const server = new CodexMcpServer(async () => ({
+      content: "Ask the interview questions.",
+      form: { title: "New factory interview", fields: [{ key: "job", type: "string", required: true }] },
+    }))
+    await server.handle({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {} },
+    })
+    const call = (await server.handle({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "factory_command", arguments: { args: "new" } },
+    })) as RpcResponse
+    const text = (call.result?.content as { text: string }[])[0]!.text
+    expect(text).toContain("does not support MCP elicitation")
   })
 
   it("frames newline-delimited JSON over stdio", async () => {

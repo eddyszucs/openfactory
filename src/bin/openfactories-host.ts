@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { startCodexDaemon } from "../adapters/codex/daemon.js"
+import { scrubEnvironment, startCodexDaemon } from "../adapters/codex/daemon.js"
 
 function usage(): string {
-  return "Usage: openfactories-host --project <dir> [--data <dir>] [--home <dir>] [--idle <ms>] [--debug]"
+  return "Usage: openfactories-host --project <dir> [--data <dir>] [--home <dir>] [--idle <ms>] [--skills] [--skills-dir <dir>] [--debug]"
 }
 
 function options(argv: readonly string[]): Map<string, string | true> {
@@ -36,14 +36,21 @@ async function main(): Promise<number> {
   const project = typeof args.get("project") === "string" ? (args.get("project") as string) : process.cwd()
   const data = typeof args.get("data") === "string" ? (args.get("data") as string) : undefined
   const home = typeof args.get("home") === "string" ? (args.get("home") as string) : undefined
+  const removed = scrubEnvironment()
+  if (args.has("debug") && removed.length > 0) {
+    process.stderr.write(`[openfactories:codex] scrubbed ${removed.length} credential-shaped environment variable(s)\n`)
+  }
   const idleText = args.get("idle")
   const idle = typeof idleText === "string" ? Number(idleText) : undefined
+  const skillsDir = typeof args.get("skills-dir") === "string" ? (args.get("skills-dir") as string) : undefined
 
   const daemon = await startCodexDaemon({
     projectDirectory: project,
     dataDirectory: data,
     home,
     idleTimeoutMs: Number.isFinite(idle) ? idle : undefined,
+    skills: args.has("skills") || process.env.OPENFACTORIES_CODEX_SKILLS === "1",
+    skillsDirectory: skillsDir,
     debug: args.has("debug") || process.env.OPENFACTORIES_DEBUG === "1",
     onIdleShutdown: () => process.exit(0),
   })

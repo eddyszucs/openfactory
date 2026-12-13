@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
+import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
 
 type Storage = CoreHost["storage"]
@@ -41,6 +42,21 @@ async function listJsonFiles(root: string, directory = root, output: string[] = 
     else if (entry.isFile() && entry.name.endsWith(".json")) output.push(full)
   }
   return output
+}
+
+/**
+ * Create the state directory. When the user opts into a project-local store,
+ * keep the generated files out of the repository's diff.
+ */
+export async function ensureStateDirectory(root: string, projectDirectory?: string): Promise<void> {
+  await fs.mkdir(root, { recursive: true, mode: 0o700 })
+  if (!projectDirectory || !isInside(projectDirectory, root)) return
+  const ignore = path.join(root, ".gitignore")
+  try {
+    await fs.access(ignore)
+  } catch {
+    await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
+  }
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {

@@ -1,6 +1,6 @@
 ---
 description: Openfactories: load, inspect, pause, approve and mine factory playbooks
-argument-hint: "<factory-id> | list | status | report | why | show | pause | resume | skip | off | approve | revoke | new | mine | export | check"
+argument-hint: "<factory-id> | list | status | report | why | show | pause | resume | skip | off | approve | revoke | new | mine | export | forget | check"
 ---
 Call the Openfactories `factory_command` tool with `args` set to:
 

@@ -1,0 +1,178 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" SessionStart",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" SessionStart",
+            "timeout": 30,
+            "additionalContextLimit": 0,
+            "statusMessage": "Openfactories"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" UserPromptSubmit",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" UserPromptSubmit",
+            "timeout": 30,
+            "additionalContextLimit": 0,
+            "statusMessage": "Openfactories"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PreToolUse",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PreToolUse",
+            "timeout": 30,
+            "additionalContextLimit": 0
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PostToolUse",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PostToolUse",
+            "timeout": 30,
+            "additionalContextLimit": 0
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" Stop",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" Stop",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" SubagentStart",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" SubagentStart",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" SubagentStop",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" SubagentStop",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PreCompact",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PreCompact",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PostCompact",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PostCompact",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PermissionRequest",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PermissionRequest",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" Interrupt",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" Interrupt",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" SessionEnd",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" SessionEnd",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PreModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PreModelRequest",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PreModelRequest",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/openfactories/dist/bin/openfactories-hook.js\" PostModelRequest",
+            "commandWindows": "node \"C:\\path\\to\\openfactories\\dist\\bin\\openfactories-hook.js\" PostModelRequest",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

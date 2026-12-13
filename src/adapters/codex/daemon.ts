@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { realpathSync } from "node:fs"
+import { appendFileSync, realpathSync } from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -17,8 +17,11 @@ import {
   writeDiscovery,
   type Discovery,
 } from "./discovery.js"
-import { FileStorage } from "./storage.js"
+import { syncFactorySkills } from "./skills.js"
+import { ensureStateDirectory, FileStorage } from "./storage.js"
+import { parseObserved, validateHookPayload } from "./validate.js"
 import {
+  childParentID,
   createCodexState,
   isChildWindowOpen,
   rememberText,
@@ -38,6 +41,9 @@ export interface CodexDaemonOptions {
   port?: number
   maxBlockTokens?: number
   maxReminders?: number
+  /** Opt-in generated Codex skills for usable, trusted factories (OF-2). */
+  skills?: boolean
+  skillsDirectory?: string
   logger?: (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown) => void
   onIdleShutdown?: () => void
 }
@@ -53,6 +59,47 @@ export interface CodexDaemon {
 
 const MAX_BODY = 1024 * 1024
 
+const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
+const SAFE_ENV = new Set([
+  "PATH",
+  "PATHEXT",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "WINDIR",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "SHELL",
+  "LANG",
+  "TERM",
+  "TZ",
+  "PWD",
+  "CODEX_HOME",
+])
+const SAFE_ENV_PREFIX = /^(OPENFACTORIES_|PLUGIN_|CLAUDE_PLUGIN_|NODE_|LC_)/
+
+/**
+ * The daemon never needs a model credential. Remove credential-shaped variables
+ * from its own environment at startup; child processes still get the core's
+ * narrower allowlist from `safeEnvironment`.
+ */
+export function scrubEnvironment(env: NodeJS.ProcessEnv = process.env): string[] {
+  const removed: string[] = []
+  for (const key of Object.keys(env)) {
+    if (SAFE_ENV.has(key) || SAFE_ENV_PREFIX.test(key)) continue
+    if (!CREDENTIAL_SHAPE.test(key)) continue
+    delete env[key]
+    removed.push(key)
+  }
+  return removed
+}
+
 function builtinFactoriesDir(): string {
   return fileURLToPath(new URL("../../../factories/", import.meta.url))
 }
@@ -63,6 +110,19 @@ function canonicalProject(directory: string): string {
   } catch {
     return path.resolve(directory)
   }
+}
+
+/** Derive Codex's skills root even when the host does not forward CODEX_HOME. */
+function defaultSkillsDirectory(dataDirectory: string): string {
+  const explicit = process.env.OPENFACTORIES_CODEX_SKILLS_DIR
+  if (explicit) return path.resolve(explicit)
+  const codexHome = process.env.CODEX_HOME
+  if (codexHome) return path.join(path.resolve(codexHome), "skills")
+  const resolved = path.resolve(dataDirectory)
+  if (path.basename(path.dirname(resolved)) === "openfactories") {
+    return path.join(path.dirname(path.dirname(resolved)), "skills")
+  }
+  return path.join(os.homedir(), ".codex", "skills")
 }
 
 function randomToken(): string {
@@ -134,7 +194,9 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
   const state = createCodexState()
   const startedAt = Date.now()
   const token = options.token ?? randomToken()
+  await ensureStateDirectory(dataDirectory, projectDirectory)
 
+  const logFile = process.env.OPENFACTORIES_LOG_FILE
   const log = (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown): void => {
     if (level === "debug" && !debug) return
     if (options.logger) {
@@ -142,10 +204,33 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       return
     }
     const suffix = fields === undefined ? "" : ` ${JSON.stringify(fields)}`
-    process.stderr.write(`[openfactories:codex] ${message}${suffix}\n`)
+    const line = `[openfactories:codex] ${message}${suffix}\n`
+    if (logFile) {
+      try {
+        appendFileSync(logFile, line)
+      } catch {
+        // Logging must never break the daemon.
+      }
+      return
+    }
+    process.stderr.write(line)
   }
 
   const storage = new FileStorage(dataDirectory, (message, fields) => log("warn", message, fields))
+  const skillsEnabled = options.skills ?? process.env.OPENFACTORIES_CODEX_SKILLS === "1"
+  let coreRef: Openfactories | undefined
+  const syncSkills = async (): Promise<void> => {
+    if (!skillsEnabled || !coreRef) return
+    try {
+      await syncFactorySkills(coreRef.factories(), {
+        skillsRoot: options.skillsDirectory ?? defaultSkillsDirectory(dataDirectory),
+        log,
+      })
+    } catch (error) {
+      log("warn", "cannot synchronize factory skills", { error: String(error) })
+    }
+  }
+
   const host: CoreHost = {
     project: { canonical: project, directory: projectDirectory },
     home: options.home ?? os.homedir(),
@@ -157,11 +242,16 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       const status = await gitStatus(project)
       return status ? { dirty: status.dirty, branch: status.branch } : undefined
     },
-    isChildSession: async (sessionID) => isChildWindowOpen(state, sessionID),
-    parentSessionID: async (sessionID) => sessionID,
+    isChildSession: async (sessionID) =>
+      sessionID.includes("#agent:") || isChildWindowOpen(state, sessionID),
+    parentSessionID: async (sessionID) => childParentID(sessionID) ?? sessionID,
     hasPendingInput: async (sessionID) => {
+      const now = Date.now()
       const session = state.sessions.get(sessionID)
-      return Boolean(session?.pendingInputUntil && Date.now() <= session.pendingInputUntil)
+      if (session?.pendingInputUntil && now <= session.pendingInputUntil) return true
+      const parent = childParentID(sessionID)
+      const parentSession = parent ? state.sessions.get(parent) : undefined
+      return Boolean(parentSession?.pendingInputUntil && now <= parentSession.pendingInputUntil)
     },
     submitPrompt: async (sessionID, text) => {
       const session = sessionFor(state, sessionID, projectDirectory, Date.now())
@@ -172,7 +262,9 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       const session = sessionFor(state, sessionID, projectDirectory, Date.now())
       rememberText(session.pendingInfo, text, 10)
     },
-    registryChanged: async () => undefined,
+    registryChanged: async () => {
+      await syncSkills()
+    },
     debug,
   }
 
@@ -181,8 +273,10 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
     maxBlockTokens: options.maxBlockTokens,
     maxReminders: options.maxReminders,
   })
+  coreRef = core
   const adapter = new CodexAdapter(core, state)
   await core.initialize()
+  await syncSkills()
 
   let lastActivity = Date.now()
   let closing = false
@@ -218,12 +312,29 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
           log("warn", "cannot read hook body", { error: String(error) })
         }
         let output: unknown = {}
+        const event = decodeURIComponent(segments[1]!)
+        const validated = validateHookPayload(event, payload)
+        if ("error" in validated) {
+          // Hooks fail open: a schema mismatch must not break the user's turn.
+          log("warn", "invalid hook payload; returning an empty hook output", {
+            event,
+            error: validated.error,
+          })
+          send(response, 200, output)
+          return
+        }
         try {
-          output = await adapter.handleHook(decodeURIComponent(segments[1]!), payload)
+          log("info", "hook request", { event, sessionID: validated.payload.session_id })
+          output = await adapter.handleHook(event, validated.payload)
+          log("info", "hook response", {
+            event,
+            decision: isRecord(output) ? output.decision : undefined,
+            hasContext: isRecord(output) && isRecord(output.hookSpecificOutput),
+          })
         } catch (error) {
           // A broken hook must never stop the turn. The MCP tools still work.
           log("error", "hook handling failed; returning an empty hook output", {
-            event: segments[1],
+            event,
             error: String(error),
           })
         }
@@ -233,11 +344,20 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "mcp" && segments.length === 2) {
         const body = await readBody(request)
+        const tool = decodeURIComponent(segments[1]!)
+        if (!["factory_step", "factory_show", "factory_brief", "factory_command"].includes(tool)) {
+          send(response, 404, { ok: false, error: `unknown openfactories tool: ${tool}` })
+          return
+        }
         const record = isRecord(body) ? body : {}
         const hasEnvelope = isRecord(record.arguments) || "session" in record || "meta" in record
-        const tool = decodeURIComponent(segments[1]!)
+        const args = hasEnvelope ? record.arguments : body
+        if (args !== undefined && !isRecord(args)) {
+          send(response, 400, { content: "tool arguments must be an object", isError: true })
+          return
+        }
         try {
-          const result = await adapter.handleTool(tool, hasEnvelope ? record.arguments : body, {
+          const result = await adapter.handleTool(tool, args, {
             session: typeof record.session === "string" ? record.session : undefined,
             meta: record.meta,
             cwd: typeof record.cwd === "string" ? record.cwd : undefined,
@@ -251,11 +371,12 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "event" && segments.length === 1) {
         const body = await readBody(request)
-        if (!isRecord(body) || typeof body.kind !== "string" || typeof body.sessionID !== "string") {
-          send(response, 400, { ok: false, error: "expected an Observed value" })
+        const parsed = parseObserved(body)
+        if ("error" in parsed) {
+          send(response, 400, { ok: false, error: parsed.error })
           return
         }
-        await core.handle(body as unknown as Observed)
+        await core.handle(parsed.event)
         send(response, 200, { ok: true })
         return
       }

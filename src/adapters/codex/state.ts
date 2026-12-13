@@ -24,6 +24,8 @@ export interface CodexSessionState {
   modelResponses: number
   model?: string
   permissionMode?: string
+  /** The last user-authored prompt, used to gate user-only /factory commands. */
+  lastUserPrompt?: string
   /** The plugin prompt the daemon just recorded, so the host echo is not double-counted. */
   lastPluginPrompt?: { text: string; at: number }
 }
@@ -39,9 +41,12 @@ export interface ShellCall {
  */
 export interface CodexState {
   readonly sessions: Map<string, CodexSessionState>
-  /** Open subagent windows, keyed by the parent session id. */
+  /** Fallback parent windows when a hook payload has no agent_id. */
   readonly children: Map<string, number>
   readonly childOpenedAt: Map<string, number>
+  /** Exact Codex subagent ids (`<parent>#agent:<agent_id>`). */
+  readonly childParents: Map<string, string>
+  readonly openChildren: Map<string, number>
   readonly turnToSession: Map<string, string>
   readonly shellCalls: Map<string, ShellCall>
 }
@@ -51,9 +56,30 @@ export function createCodexState(): CodexState {
     sessions: new Map(),
     children: new Map(),
     childOpenedAt: new Map(),
+    childParents: new Map(),
+    openChildren: new Map(),
     turnToSession: new Map(),
     shellCalls: new Map(),
   }
+}
+
+export function childSessionID(parentID: string, agentID: string): string {
+  if (parentID.includes("#agent:")) return parentID
+  return `${parentID}#agent:${agentID}`
+}
+
+export function childParentID(sessionID: string): string | undefined {
+  const index = sessionID.indexOf("#agent:")
+  return index === -1 ? undefined : sessionID.slice(0, index)
+}
+
+export function registerChild(state: CodexState, childID: string, parentID: string, now: number): void {
+  state.childParents.set(childID, parentID)
+  state.openChildren.set(childID, now)
+}
+
+export function unregisterChild(state: CodexState, childID: string): void {
+  state.openChildren.delete(childID)
 }
 
 export function sessionFor(

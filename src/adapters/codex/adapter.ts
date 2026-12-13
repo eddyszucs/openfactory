@@ -1,11 +1,20 @@
-import type { FactoryShowInput, FactoryStepInput, Openfactories } from "../../core/openfactories.js"
+import type {
+  CommandResult,
+  FactoryShowInput,
+  FactoryStepInput,
+  Openfactories,
+} from "../../core/openfactories.js"
 import type { Observed, SessionLedger } from "../../core/types.js"
 import {
+  childParentID,
+  childSessionID,
   closeChildWindow,
   isChildWindowOpen,
   openChildWindow,
+  registerChild,
   rememberText,
   sessionFor,
+  unregisterChild,
   type CodexSessionState,
   type CodexState,
 } from "./state.js"
@@ -13,6 +22,8 @@ import {
 export interface ToolResult {
   content: string
   isError?: boolean
+  /** Present when the host can offer an MCP elicitation form. */
+  form?: CommandResult["form"]
 }
 
 export interface HookOutput {
@@ -22,7 +33,6 @@ export interface HookOutput {
   suppressOutput?: boolean
   decision?: "block"
   reason?: string
-  additionalContext?: string
   hookSpecificOutput?: { hookEventName: string; additionalContext?: string }
 }
 
@@ -41,8 +51,20 @@ export interface SessionResolution {
 type Json = Record<string, unknown>
 
 const SHELL_TOOLS = new Set(["shell", "bash", "sh", "exec", "exec_command", "local_shell", "container.exec"])
+const USER_ONLY_COMMANDS = new Set([
+  "approve",
+  "revoke",
+  "skip",
+  "off",
+  "forget",
+  "export",
+  "pause",
+  "resume",
+  "new",
+  "mine",
+])
 const AGENT_TOOLS = new Set(["spawn_agent", "task", "agent", "delegate"])
-const OWN_TOOL = /(?:^|[.:/])(factory_(?:step|show|brief|command))$/i
+const OWN_TOOL = /(?:^|[.:/]|_{2,})(factory_(?:step|show|brief|command))$/i
 const PATH_KEYS = ["filePath", "file_path", "path", "file", "files", "paths", "pattern"]
 
 function asRecord(value: unknown): Json | undefined {
@@ -85,6 +107,14 @@ export function readSessionID(payload: Json): string | undefined {
 
 function readTurnID(payload: Json): string | undefined {
   return pickString(payload, ["turn_id", "turnId", "request_id", "requestId"])
+}
+
+function readAgentID(payload: Json): string | undefined {
+  return pickString(payload, ["agent_id", "agentId"])
+}
+
+function isChildSessionID(sessionID: string): boolean {
+  return childParentID(sessionID) !== undefined
 }
 
 function readCwd(payload: Json): string | undefined {
@@ -323,12 +353,10 @@ export function injectionFingerprint(ledger: SessionLedger | undefined): string 
 }
 
 function contextOutput(eventName: string, text: string): HookOutput {
-  return {
-    // Codex documents a top-level additionalContext; Claude-compatible hosts
-    // read the nested form. Emitting both keeps the block intact on either.
-    additionalContext: text,
-    hookSpecificOutput: { hookEventName: eventName, additionalContext: text },
-  }
+  // The 0.177 hook output schema sets additionalProperties: false. Only the
+  // nested Claude-compatible form is accepted; a top-level additionalContext
+  // makes the whole hook output invalid.
+  return { hookSpecificOutput: { hookEventName: eventName, additionalContext: text } }
 }
 
 export class CodexAdapter {
@@ -350,18 +378,21 @@ export class CodexAdapter {
   }
 
   async isChildSession(sessionID: string): Promise<boolean> {
-    return isChildWindowOpen(this.state, sessionID)
+    return isChildSessionID(sessionID) || isChildWindowOpen(this.state, sessionID)
   }
 
   async parentSessionID(sessionID: string): Promise<string> {
-    // Subagent hooks report the parent id, so a child window never has a synthetic id.
-    return sessionID
+    return childParentID(sessionID) ?? sessionID
   }
 
   async hasPendingInput(sessionID: string): Promise<boolean> {
+    const now = this.core.host.now()
     const session = this.state.sessions.get(sessionID)
-    if (!session?.pendingInputUntil) return false
-    return this.core.host.now() <= session.pendingInputUntil
+    if (session?.pendingInputUntil && now <= session.pendingInputUntil) return true
+    const parent = childParentID(sessionID)
+    if (!parent) return false
+    const parentSession = this.state.sessions.get(parent)
+    return Boolean(parentSession?.pendingInputUntil && now <= parentSession.pendingInputUntil)
   }
 
   async handleHook(eventName: string, rawPayload: unknown): Promise<HookOutput> {
@@ -370,11 +401,36 @@ export class CodexAdapter {
       eventName || pickString(payload, ["hook_event_name", "hookEventName"]) || "",
     )
     const now = this.core.host.now()
-    const sessionID = readSessionID(payload) ?? this.options.defaultSessionID
+    const parentSessionID = readSessionID(payload) ?? this.options.defaultSessionID
+    const agentID = readAgentID(payload)
     const cwd = readCwd(payload) ?? this.core.host.project.directory
-    const session = sessionFor(this.state, sessionID, cwd, now)
-    session.model = pickString(payload, ["model"]) ?? session.model
-    session.permissionMode = pickString(payload, ["permission_mode", "permissionMode"]) ?? session.permissionMode
+    const model = pickString(payload, ["model"])
+    const permissionMode = pickString(payload, ["permission_mode", "permissionMode"])
+
+    const touch = (sessionID: string): CodexSessionState => {
+      const session = sessionFor(this.state, sessionID, cwd, now)
+      session.model = model ?? session.model
+      session.permissionMode = permissionMode ?? session.permissionMode
+      return session
+    }
+
+    if (name === "subagentstart") {
+      touch(parentSessionID)
+      if (agentID) registerChild(this.state, childSessionID(parentSessionID, agentID), parentSessionID, now)
+      else openChildWindow(this.state, parentSessionID, now)
+      return {}
+    }
+
+    if (name === "subagentstop") {
+      touch(parentSessionID)
+      if (agentID) unregisterChild(this.state, childSessionID(parentSessionID, agentID))
+      // spawn_agent may have opened a parent fallback window.
+      closeChildWindow(this.state, parentSessionID)
+      return {}
+    }
+
+    const sessionID = agentID ? childSessionID(parentSessionID, agentID) : parentSessionID
+    const session = touch(sessionID)
 
     switch (name) {
       case "sessionstart":
@@ -403,14 +459,7 @@ export class CodexAdapter {
 
       case "permissionrequest":
         session.pendingInputUntil = now + this.options.pendingInputTTLMs
-        return {}
-
-      case "subagentstart":
-        openChildWindow(this.state, sessionID, now)
-        return {}
-
-      case "subagentstop":
-        closeChildWindow(this.state, sessionID)
+        if (agentID) touch(parentSessionID).pendingInputUntil = now + this.options.pendingInputTTLMs
         return {}
 
       case "interrupt": {
@@ -441,19 +490,23 @@ export class CodexAdapter {
   }
 
   private async onSessionStart(session: CodexSessionState, payload: Json): Promise<HookOutput> {
-    if (isChildWindowOpen(this.state, session.id)) return {}
+    if (isChildSessionID(session.id) || isChildWindowOpen(this.state, session.id)) return {}
     const source = (pickString(payload, ["source", "session_source", "reason"]) ?? "").toLowerCase()
     if (source.includes("compact")) await this.core.compaction(session.id)
     return this.inject(session, "SessionStart", true)
   }
 
   private async onUserPrompt(session: CodexSessionState, payload: Json): Promise<HookOutput> {
-    // A real prompt is the parent's next turn; do not let a lost SubagentStop
-    // keep suppressing injection forever.
-    this.clearStaleChild(session.id)
+    const child = isChildSessionID(session.id) || isChildWindowOpen(this.state, session.id)
+    if (!child) {
+      // A real prompt is the parent's next turn; do not let a lost SubagentStop
+      // keep suppressing injection forever.
+      this.clearStaleChild(session.id)
+    }
     const text = readPromptText(payload)
     const origin = this.consumeExpectedPrompt(session, text) ? "plugin" : "user"
-    if (!isChildWindowOpen(this.state, session.id)) {
+    if (origin === "user") session.lastUserPrompt = text
+    if (!child) {
       const echo = session.lastPluginPrompt
       const isEcho = origin === "plugin" && echo && echo.text === text.trim() && this.core.host.now() - echo.at < 10_000
       if (!isEcho) {
@@ -483,7 +536,9 @@ export class CodexAdapter {
     const callID = readToolUseID(payload, toolName)
     const input = readToolInput(payload)
     const observed = observedToolName(toolName)
-    const child = isChildWindowOpen(this.state, session.id)
+    const child =
+      isChildSessionID(session.id) ||
+      isChildWindowOpen(this.state, childParentID(session.id) ?? session.id)
 
     await this.core.handle({
       kind: "tool",
@@ -504,14 +559,16 @@ export class CodexAdapter {
       }
     }
 
-    if (isAgentTool(toolName)) openChildWindow(this.state, session.id, this.core.host.now())
+    if (!child && isAgentTool(toolName)) openChildWindow(this.state, session.id, this.core.host.now())
     if (child) return {}
     return this.inject(session, "PreToolUse", false)
   }
 
   private async onPostTool(session: CodexSessionState, payload: Json): Promise<HookOutput> {
     const toolName = readToolName(payload) ?? "unknown"
-    const child = isChildWindowOpen(this.state, session.id)
+    const child =
+      isChildSessionID(session.id) ||
+      isChildWindowOpen(this.state, childParentID(session.id) ?? session.id)
     const pending = this.drainInfo(session)
     session.pendingInputUntil = undefined
     const own = ownToolName(toolName)
@@ -556,6 +613,7 @@ export class CodexAdapter {
 
   private async onStop(session: CodexSessionState, payload: Json): Promise<HookOutput> {
     const stopActive = pickBoolean(payload, ["stop_hook_active", "stopHookActive"]) === true
+    if (isChildSessionID(session.id)) return {}
     this.clearStaleChild(session.id)
 
     if (isChildWindowOpen(this.state, session.id)) {
@@ -579,7 +637,9 @@ export class CodexAdapter {
     const info = this.drainInfo(session)
 
     if (prompts.length > 0 && !stopActive) {
-      const reason = prompts.join("\n\n")
+      const block = await this.buildInjection(session, false)
+      const reminder = prompts.join("\n\n")
+      const reason = block ? `${block}\n\n${reminder}` : reminder
       session.stopBlockedAt = this.core.host.now()
       session.openTurn = undefined
       await this.core.handle({ kind: "prompt", sessionID: session.id, text: reason, origin: "plugin" })
@@ -598,21 +658,26 @@ export class CodexAdapter {
     return output
   }
 
-  private async inject(session: CodexSessionState, eventName: string, force: boolean): Promise<HookOutput> {
-    if (isChildWindowOpen(this.state, session.id)) return {}
+  private async buildInjection(session: CodexSessionState, force: boolean): Promise<string | undefined> {
+    if (isChildSessionID(session.id) || isChildWindowOpen(this.state, session.id)) return undefined
     if (!force) {
       const fingerprint = injectionFingerprint(this.core.getLedger(session.id))
-      if (fingerprint === "" || fingerprint === session.lastInjectionFingerprint) return {}
+      if (fingerprint === "" || fingerprint === session.lastInjectionFingerprint) return undefined
     }
     const injection = await this.core.contextInjection(session.id)
     if (!injection) {
       session.lastInjectionFingerprint = undefined
-      return {}
+      return undefined
     }
     session.lastInjectionFingerprint = injectionFingerprint(this.core.getLedger(session.id))
     session.lastInjectionAt = this.core.host.now()
     session.lastInjectionTurn = session.openTurn?.id
-    return contextOutput(eventName, injection.text)
+    return injection.text
+  }
+
+  private async inject(session: CodexSessionState, eventName: string, force: boolean): Promise<HookOutput> {
+    const text = await this.buildInjection(session, force)
+    return text ? contextOutput(eventName, text) : {}
   }
 
   private takeQueued(session: CodexSessionState): string[] {
@@ -657,6 +722,13 @@ export class CodexAdapter {
     this.state.sessions.delete(sessionID)
     this.state.children.delete(sessionID)
     this.state.childOpenedAt.delete(sessionID)
+    for (const [child, parent] of this.state.childParents) {
+      if (parent === sessionID || child === sessionID) {
+        this.state.childParents.delete(child)
+        this.state.openChildren.delete(child)
+        this.state.sessions.delete(child)
+      }
+    }
     for (const [turn, session] of this.state.turnToSession) {
       if (session === sessionID) this.state.turnToSession.delete(turn)
     }
@@ -686,7 +758,9 @@ export class CodexAdapter {
     if (fromMeta) return { sessionID: fromMeta }
 
     const now = this.core.host.now()
-    const sessions = [...this.state.sessions.values()].filter((session) => now - session.lastSeen < 10 * 60_000)
+    const sessions = [...this.state.sessions.values()].filter(
+      (session) => !isChildSessionID(session.id) && now - session.lastSeen < 10 * 60_000,
+    )
     const open = sessions.filter((session) => session.openTurn && now - session.lastSeen < 10 * 60_000)
     if (open.length === 1) return { sessionID: open[0]!.id }
     if (open.length > 1) {
@@ -710,6 +784,23 @@ export class CodexAdapter {
     return { sessionID: this.options.defaultSessionID }
   }
 
+  /**
+   * Trust, skip, forget, export and lifecycle commands are user decisions. The
+   * model mediates a Codex prompt file, so without this gate it could approve a
+   * repo factory or skip a closing check on its own.
+   */
+  private userAskedForCommand(session: CodexSessionState, verb: string, id?: string, step?: string): boolean {
+    const prompt = session.lastUserPrompt ?? ""
+    if (!new RegExp(`(?:^|\\s)/factory\\s+${verb}\\b`, "i").test(prompt)) return false
+    if (verb === "skip" && step) {
+      const escapedStep = step.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      if (!new RegExp(`/factory\\s+skip\\b[^\\n]*\\b${escapedStep}\\b`, "i").test(prompt)) return false
+    }
+    if (!id || verb === "new") return true
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    return new RegExp(`/factory\\s+${verb}\\b[^\\n]*\\b${escaped}\\b`, "i").test(prompt)
+  }
+
   async handleTool(
     name: string,
     rawArguments: unknown,
@@ -724,7 +815,7 @@ export class CodexAdapter {
     const cwd = options.cwd ?? this.core.host.project.directory
     const session = sessionFor(this.state, sessionID, cwd, this.core.host.now())
 
-    if (isChildWindowOpen(this.state, sessionID)) {
+    if (isChildSessionID(sessionID) || isChildWindowOpen(this.state, childParentID(sessionID) ?? sessionID)) {
       // A child could otherwise resolve to the parent's open turn and load or
       // advance the parent's run. OF-14 keeps children out of every tool.
       return {
@@ -763,12 +854,36 @@ export class CodexAdapter {
           return { content: result.content, isError: result.isError }
         }
         case "factory_command": {
+          const commandText = String(args.args ?? "").trim().replace(/^\/?factory(?:\s+|$)/i, "")
+          const tokens = commandText.split(/\s+/)
+          const [verb, id] = tokens
+          const step = tokens.slice(1).find((token) => /^\d+$/.test(token))
+          if (
+            verb &&
+            USER_ONLY_COMMANDS.has(verb.toLowerCase()) &&
+            !this.userAskedForCommand(session, verb.toLowerCase(), id, step)
+          ) {
+            return {
+              content: `"${verb}" is a user action. Ask the user to run /factory ${commandText} themselves; the model must not approve, skip, forget or abandon a run on its own.`,
+              isError: true,
+            }
+          }
           const result = await this.core.command(String(args.args ?? ""), sessionID)
+          if (result.output && typeof args.args === "string" && /^\s*(?:\/?factory\s+)?why\b/i.test(args.args)) {
+            result.output += `\n\nCodex host diagnostics: ${session.modelRequests} model request${session.modelRequests === 1 ? "" : "s"}, ${session.modelResponses} response${session.modelResponses === 1 ? "" : "s"}, ${this.state.openChildren.size} open subagent window${this.state.openChildren.size === 1 ? "" : "s"}.`
+          }
           if (result.prompt) {
-            const note = result.form
-              ? "\n\nThis host has no structured form. Ask those questions in conversation and write the factory from the answers."
-              : ""
-            return { content: `${result.prompt}${note}` }
+            // A Codex prompt file cannot inject before the tool call. Deliver
+            // the playbook in the tool result so /factory <id> works in one call.
+            const injection = await this.core.contextInjection(sessionID)
+            if (injection) {
+              session.lastInjectionFingerprint = injectionFingerprint(this.core.getLedger(sessionID))
+              session.lastInjectionAt = this.core.host.now()
+              session.lastInjectionTurn = session.openTurn?.id
+            }
+            const block = injection ? `\n\n${injection.text}` : ""
+            // The MCP server appends form answers or the conversation fallback.
+            return { content: `${result.prompt}${block}`, form: result.form }
           }
           if (result.output) {
             session.pendingInfo.push(result.output)

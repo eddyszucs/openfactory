@@ -55,11 +55,13 @@ Options:
 
 ### Codex
 
-The Codex adapter runs the same core inside a project-local daemon (`openfactories-host`), with a
+The Codex adapter (Codex CLI 0.177.4+) runs the same core inside an MCP-owned daemon, with a
 one-shot hook client (`openfactories-hook`) and an MCP stdio server (`openfactories-mcp`). Install
 the MCP server, the prompt file and the hooks from [`codex/`](codex/README.md), then review the
 hooks with `/hooks` before using them. On Codex, `/factory` is a prompt file that calls the
-`factory_command` tool; the block arrives through the tool result and the following `PostToolUse`.
+`factory_command` tool; an explicit load returns the block directly in the tool result, and
+read-only output also arrives as `systemMessage`. State-changing `/factory` commands are rejected
+unless the user's own prompt contains the matching `/factory` command.
 
 ## Usage
 
@@ -81,6 +83,7 @@ Start with the interview, or load an existing factory directly:
 | `/factory mine` | Draft a factory from the plugin's own trace of this session, then replay the draft against the trace. |
 | `/factory list` | Both libraries: id, scope, stage, triggers, trust, lint and usability. |
 | `/factory status [id]` | Active factories in injection order, with current step, done steps and evidence. |
+| `/factory show [id]` | Show the full playbook and closing checks, and force a full injection on the next model call. |
 | `/factory why [id]` | Why each factory was injected: mode, matched rule, evidence and timestamp. Also names intent matches suppressed by negation or an exclude rule. |
 | `/factory pause [id\|--all]` | Suspend one factory or all active factories without closing them. |
 | `/factory resume [id\|--all]` | Restore paused factories. |
@@ -88,6 +91,7 @@ Start with the interview, or load an existing factory directly:
 | `/factory off [id\|--all]` | Close as abandoned. |
 | `/factory check [id]` | Lint one or all factories; with no id, also dry-run the intent matcher against sample text. |
 | `/factory report [--json]` | Cross-session scoreboard from every persisted ledger: activations by mode, outcomes, the most-missed closing step, reminders, injections and the attested-vs-observed ratio. |
+| `/factory forget <session-id\|current>` | Remove one persisted ledger and its in-memory state. |
 | `/factory export [path]` | Write this session's redacted trace as JSONL. Move it to `<id>/tests/*.jsonl` to use it as a replay fixture. |
 | `/factory approve <id>` / `revoke <id>` | Approve a repo factory for this project and this content hash, or revoke it. |
 

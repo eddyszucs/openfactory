@@ -108,16 +108,31 @@ describe("Codex hook client", () => {
 
       const prompt = await runHookClient({
         event: "UserPromptSubmit",
-        input: JSON.stringify({ session_id: "s1", cwd: base.root, prompt: "continue" }),
+        input: JSON.stringify({
+          session_id: "s1",
+          turn_id: "turn-1",
+          cwd: base.root,
+          prompt: "continue",
+          hook_event_name: "UserPromptSubmit",
+        }),
         env: envFor(data),
         allowSpawn: false,
       })
-      const output = JSON.parse(prompt.stdout) as { additionalContext?: string }
-      expect(output.additionalContext).toContain('<factory id="coding"')
+      const output = JSON.parse(prompt.stdout) as {
+        hookSpecificOutput?: { additionalContext?: string; hookEventName?: string }
+      }
+      expect(output.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
+      expect(output.hookSpecificOutput?.hookEventName).toBe("UserPromptSubmit")
 
       const stop = await runHookClient({
         event: "Stop",
-        input: JSON.stringify({ session_id: "s1", cwd: base.root }),
+        input: JSON.stringify({
+          session_id: "s1",
+          turn_id: "turn-1",
+          cwd: base.root,
+          hook_event_name: "Stop",
+          stop_hook_active: false,
+        }),
         env: envFor(data),
         allowSpawn: false,
       })

@@ -39,6 +39,9 @@ export function resolveDataDirectory(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   if (env.OPENFACTORIES_DATA_DIR) return path.resolve(env.OPENFACTORIES_DATA_DIR)
+  if (env.OPENFACTORIES_CODEX_STATE === "project" || env.OPENFACTORIES_STATE === "project") {
+    return path.join(path.resolve(projectDirectory), ".codex", "openfactories")
+  }
   const project = projectHash(projectDirectory)
   if (env.OPENFACTORIES_CODEX_HOME) {
     return path.join(path.resolve(env.OPENFACTORIES_CODEX_HOME), "openfactories", project)
@@ -203,6 +206,13 @@ function defaultSpawn(context: {
   dataDirectory: string
   env: NodeJS.ProcessEnv
 }): ChildProcess | undefined {
+  // Codex's Windows hook runner waits for the hook's process tree. A
+  // detached daemon child can keep that hook from completing, so the MCP
+  // server (already long-lived) owns the daemon there. Set the escape hatch
+  // only for a Codex build that has fixed the hook job object.
+  if (process.platform === "win32" && context.env.OPENFACTORIES_ALLOW_WINDOWS_HOOK_SPAWN !== "1") {
+    return undefined
+  }
   const script = daemonScriptPath()
   try {
     const child = spawn(process.execPath, [script, "--project", context.projectDirectory, "--data", context.dataDirectory], {
@@ -245,6 +255,16 @@ async function takeLock(dataDirectory: string): Promise<boolean> {
 
 async function releaseLock(dataDirectory: string): Promise<void> {
   await fs.unlink(lockPath(dataDirectory)).catch(() => undefined)
+}
+
+/** Cross-process ownership guard for the in-process MCP daemon. */
+export async function acquireDaemonLock(dataDirectory: string): Promise<boolean> {
+  if (await lockIsFresh(dataDirectory)) return false
+  return takeLock(dataDirectory)
+}
+
+export async function releaseDaemonLock(dataDirectory: string): Promise<void> {
+  await releaseLock(dataDirectory)
 }
 
 /**

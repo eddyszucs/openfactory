@@ -61,7 +61,7 @@ describe("Codex host daemon", () => {
       await requestJson(`${url}/hook/UserPromptSubmit`, {
         method: "POST",
         token: daemon.discovery.token,
-        body: { session_id: "s1", cwd: base.root, prompt: "continue" },
+        body: { session_id: "s1", turn_id: "turn-1", cwd: base.root, prompt: "continue" },
       })
       const inject = await requestJson(`${url}/inject`, {
         method: "POST",
