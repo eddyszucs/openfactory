@@ -125,6 +125,14 @@ describe("Codex hook policy", () => {
       expect(before.additionalContext).toContain('<factory id="coding"')
 
       const turnBefore = context.core.getLedger("s1")?.turn
+      // spawn_agent and SubagentStart both announce the same child; a single
+      // SubagentStop must still close the window.
+      await adapter.handleHook("PreToolUse", {
+        ...base,
+        tool_name: "spawn_agent",
+        tool_use_id: "call-spawn",
+        tool_input: { prompt: "child work" },
+      })
       await adapter.handleHook("SubagentStart", base)
       const inside = await adapter.handleHook("PreToolUse", {
         ...base,
@@ -137,6 +145,9 @@ describe("Codex hook policy", () => {
       const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
       expect(rejected.isError).toBe(true)
       expect(rejected.content).toContain("delegated Codex subagent")
+      const rejectedCommand = await adapter.handleTool("factory_command", { args: "list" }, { session: "s1" })
+      expect(rejectedCommand.isError).toBe(true)
+      expect(rejectedCommand.content).toContain("delegated Codex subagent")
 
       const childPrompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "child work" })
       expect(childPrompt.additionalContext).toBeUndefined()

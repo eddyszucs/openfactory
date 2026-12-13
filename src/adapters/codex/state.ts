@@ -82,19 +82,19 @@ export function sessionFor(
   return session
 }
 
+/**
+ * `SubagentStart` and the `spawn_agent` tool can both announce the same child.
+ * The window is per parent session, so opening it twice must still close once.
+ */
 export function openChildWindow(state: CodexState, sessionID: string, now: number): void {
-  state.children.set(sessionID, (state.children.get(sessionID) ?? 0) + 1)
-  if (!state.childOpenedAt.has(sessionID)) state.childOpenedAt.set(sessionID, now)
+  if (state.children.has(sessionID)) return
+  state.children.set(sessionID, 1)
+  state.childOpenedAt.set(sessionID, now)
 }
 
 export function closeChildWindow(state: CodexState, sessionID: string): void {
-  const current = state.children.get(sessionID) ?? 0
-  if (current <= 1) {
-    state.children.delete(sessionID)
-    state.childOpenedAt.delete(sessionID)
-  } else {
-    state.children.set(sessionID, current - 1)
-  }
+  state.children.delete(sessionID)
+  state.childOpenedAt.delete(sessionID)
 }
 
 export function isChildWindowOpen(state: CodexState, sessionID: string): boolean {

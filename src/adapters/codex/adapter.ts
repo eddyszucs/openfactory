@@ -448,6 +448,9 @@ export class CodexAdapter {
   }
 
   private async onUserPrompt(session: CodexSessionState, payload: Json): Promise<HookOutput> {
+    // A real prompt is the parent's next turn; do not let a lost SubagentStop
+    // keep suppressing injection forever.
+    this.clearStaleChild(session.id)
     const text = readPromptText(payload)
     const origin = this.consumeExpectedPrompt(session, text) ? "plugin" : "user"
     if (!isChildWindowOpen(this.state, session.id)) {
@@ -721,10 +724,12 @@ export class CodexAdapter {
     const cwd = options.cwd ?? this.core.host.project.directory
     const session = sessionFor(this.state, sessionID, cwd, this.core.host.now())
 
-    if (tool !== "factory_command" && isChildWindowOpen(this.state, sessionID)) {
+    if (isChildWindowOpen(this.state, sessionID)) {
+      // A child could otherwise resolve to the parent's open turn and load or
+      // advance the parent's run. OF-14 keeps children out of every tool.
       return {
         content:
-          "This is a delegated Codex subagent. Openfactories does not inject playbooks into child sessions; report progress to the parent, which records the step.",
+          "This is a delegated Codex subagent. Openfactories does not inject playbooks into child sessions and its tools are not available here; report progress to the parent, which records the step.",
         isError: true,
       }
     }
