@@ -173,6 +173,15 @@ export async function checkFactoryLibrary(
           file: fixture,
         })
       }
+      for (const warning of parsed.warnings) {
+        findings.push({
+          factory: factory.id,
+          level: "warning",
+          rule: "fixture-jsonl",
+          message: `${path.basename(fixture)}: ${warning}`,
+          file: fixture,
+        })
+      }
       if (parsed.errors.length > 0) continue
       const replay = replayDraft(factory, parsed.events, {
         config,

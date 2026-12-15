@@ -1,7 +1,10 @@
 import { redact } from "../redact.js"
 import type { Observed } from "../types.js"
 
+export const TRACE_VERSION = 1
+
 export interface TraceEvent {
+  version?: number
   at: number
   kind: Observed["kind"]
   summary: string
@@ -20,7 +23,7 @@ export class TraceStore {
     const list = this.sessions.get(sessionID) ?? []
     const entry = this.toTrace(event, at)
     if (!entry) return
-    list.push(entry)
+    list.push({ version: TRACE_VERSION, ...entry })
     if (list.length > this.max) list.splice(0, list.length - this.max)
     this.sessions.set(sessionID, list)
   }
@@ -95,14 +98,15 @@ export function traceAsText(events: readonly TraceEvent[]): string {
 /** One redacted trace event per line, for a replay fixture in a pull request. */
 export function traceToJsonl(events: readonly TraceEvent[]): string {
   if (events.length === 0) return ""
-  return `${events.map((entry) => JSON.stringify(entry)).join("\n")}\n`
+  return `${events.map((entry) => JSON.stringify({ ...entry, version: TRACE_VERSION })).join("\n")}\n`
 }
 
 const TRACE_KINDS = new Set(["prompt", "tool", "shell", "result", "vcs", "turn", "factory"])
 
-export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: string[] } {
+export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: string[]; warnings: string[] } {
   const events: TraceEvent[] = []
   const errors: string[] = []
+  const warnings: string[] = []
   const lines = text.split(/\r?\n/)
   for (const [index, line] of lines.entries()) {
     if (line.trim() === "") continue
@@ -118,12 +122,20 @@ export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: s
       continue
     }
     const record = value as Record<string, unknown>
+    if (record.version !== undefined && record.version !== 0 && record.version !== 1) {
+      errors.push(`line ${index + 1}: version must be 0 or 1`)
+      continue
+    }
     if (typeof record.at !== "number" || !Number.isFinite(record.at)) {
       errors.push(`line ${index + 1}: at must be a number`)
       continue
     }
-    if (typeof record.kind !== "string" || !TRACE_KINDS.has(record.kind)) {
-      errors.push(`line ${index + 1}: kind must be one of ${[...TRACE_KINDS].join(", ")}`)
+    if (typeof record.kind !== "string") {
+      errors.push(`line ${index + 1}: kind must be a string`)
+      continue
+    }
+    if (!TRACE_KINDS.has(record.kind)) {
+      warnings.push(`line ${index + 1}: unknown kind "${record.kind}" skipped`)
       continue
     }
     if (typeof record.summary !== "string") {
@@ -135,11 +147,12 @@ export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: s
       continue
     }
     events.push({
+      version: typeof record.version === "number" ? record.version : 0,
       at: record.at,
       kind: record.kind as TraceEvent["kind"],
       summary: record.summary,
       ...(record.data ? { data: record.data as Record<string, unknown> } : {}),
     })
   }
-  return { events, errors }
+  return { events, errors, warnings }
 }

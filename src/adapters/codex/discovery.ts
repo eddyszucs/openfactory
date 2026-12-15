@@ -6,8 +6,9 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { canonicalKey } from "../../core/paths.js"
+import { PACKAGE_VERSION } from "../../version.js"
 
-export const VERSION = "0.1.0"
+export const VERSION = PACKAGE_VERSION
 
 export interface Discovery {
   port: number
@@ -72,25 +73,40 @@ export function baseUrl(discovery: Pick<Discovery, "port">): string {
   return `http://127.0.0.1:${discovery.port}`
 }
 
-function isDiscovery(value: unknown): value is Discovery {
+export function isDiscovery(value: unknown, onWarning?: (message: string) => void): value is Discovery {
   if (!value || typeof value !== "object") return false
   const record = value as Record<string, unknown>
-  return (
-    typeof record.port === "number" &&
-    Number.isInteger(record.port) &&
-    record.port > 0 &&
-    typeof record.token === "string" &&
-    record.token.length > 0 &&
-    typeof record.project === "string" &&
-    typeof record.startedAt === "number"
-  )
+  if (
+    typeof record.port !== "number" ||
+    !Number.isInteger(record.port) ||
+    record.port <= 0 ||
+    typeof record.token !== "string" ||
+    record.token.length === 0 ||
+    typeof record.project !== "string" ||
+    typeof record.startedAt !== "number"
+  ) {
+    return false
+  }
+  if (record.version !== VERSION) {
+    const found =
+      typeof record.version === "string"
+        ? record.version
+        : record.version === undefined
+          ? "missing"
+          : String(record.version)
+    onWarning?.(`daemon discovery version mismatch: found ${found}, expected ${VERSION}; connecting anyway`)
+  }
+  return true
 }
 
-export async function readDiscovery(dataDirectory: string): Promise<Discovery | undefined> {
+export async function readDiscovery(
+  dataDirectory: string,
+  onWarning?: (message: string) => void,
+): Promise<Discovery | undefined> {
   try {
     const text = await fs.readFile(discoveryPath(dataDirectory), "utf8")
     const value: unknown = JSON.parse(text)
-    if (!isDiscovery(value)) return undefined
+    if (!isDiscovery(value, onWarning)) return undefined
     return { ...value, dataDirectory: typeof value.dataDirectory === "string" ? value.dataDirectory : dataDirectory }
   } catch {
     return undefined

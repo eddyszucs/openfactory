@@ -81,6 +81,8 @@ interface ToolResult {
 }
 
 const TRUST_KEY = "trust"
+const TRUST_VERSION_KEY = "$version"
+const TRUST_STORE_VERSION = 1
 
 // Stored evidence is bounded by entry count and by the size/redaction of its
 // free-text fields. Keep the count cap at 1500; cap each output/prompt/command
@@ -163,6 +165,7 @@ export class Openfactories {
       if (isRecord(stored)) {
         const next: Record<string, Record<string, string>> = {}
         for (const [project, entries] of Object.entries(stored)) {
+          if (project === TRUST_VERSION_KEY) continue
           if (!isRecord(entries)) continue
           const clean: Record<string, string> = {}
           for (const [id, hash] of Object.entries(entries)) {
@@ -207,7 +210,7 @@ export class Openfactories {
 
   private async saveTrust(): Promise<void> {
     try {
-      await this.host.storage.set(TRUST_KEY, this.trust)
+      await this.host.storage.set(TRUST_KEY, { [TRUST_VERSION_KEY]: TRUST_STORE_VERSION, ...this.trust })
     } catch (error) {
       this.host.log("warn", "cannot save trust store", { error: String(error) })
     }

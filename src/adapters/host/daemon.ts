@@ -19,9 +19,10 @@ import {
 import { createFileStorage, ensureStateDirectory } from "./storage.js"
 import { syncGeneratedSkills } from "./skills.js"
 import { parseObserved } from "./validate.js"
+import { PACKAGE_VERSION } from "../../version.js"
 
 const STARTED_AT = Date.now()
-export const HOST_VERSION = "0.1.0"
+export const HOST_VERSION = PACKAGE_VERSION
 
 type Outbound = { kind: "prompt"; text: string; delivery: "steer" | "queue" } | { kind: "info"; text: string }
 
