@@ -23,6 +23,8 @@ import { STAGES } from "../types.js"
 export interface ParseContext {
   config?: RepoConfig
   knownSkillIDs?: readonly string[]
+  /** Harness name used in lint text. Default `"opencode"`. */
+  harnessName?: string
 }
 
 export interface ParsedFile {
@@ -501,6 +503,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     })
   }
 
+  // `opencode/autoinvoke` is the documented legacy alias for current metadata.
   const autoinvokeRaw = metadata["opencode/autoinvoke"]
   let autoinvoke = false
   if (autoinvokeRaw !== undefined && autoinvokeRaw !== null) {
@@ -603,11 +606,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     const looksCI = state.some((predicate) => predicate.command && /(^|[^a-z])(ci|gh\s+(run|pr)|pipeline)([^a-z]|$)/i.test(predicate.command))
     const configuredCI = input.context?.config?.commands?.ci
     if (looksCI && !configuredCI) {
+      const harnessName = input.context?.harnessName ?? "opencode"
       findings.push({
         level: "warning",
         rule: "ci-trigger",
-        message:
-          "this factory is CI-shaped but the repo config has no commands.ci pattern; opencode has no CI event, so only a matching shell result or an explicit load can fire it",
+        message: `this factory is CI-shaped but the repo config has no commands.ci pattern; ${harnessName} has no CI event, so only a matching shell result or an explicit load can fire it`,
       })
     }
   }

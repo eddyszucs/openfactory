@@ -257,6 +257,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   }
 
   const core = new Openfactories(host, {
+    harnessName: "Claude Code",
     debug,
     ...(typeof options.maxBlockTokens === "number" ? { maxBlockTokens: options.maxBlockTokens } : {}),
     ...(typeof options.maxReminders === "number" ? { maxReminders: options.maxReminders } : {}),

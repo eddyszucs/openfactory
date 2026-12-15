@@ -317,6 +317,7 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
   }
 
   const core = new Openfactories(host, {
+    harnessName: "Codex",
     debug,
     maxBlockTokens: options.maxBlockTokens,
     maxReminders: options.maxReminders,

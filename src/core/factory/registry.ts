@@ -13,6 +13,8 @@ export interface RegistryHost {
   builtinDir?: string
   approvals: ApprovalMap
   knownSkillIDs?: readonly string[]
+  /** Harness name passed to factory lint text. Default `"opencode"`. */
+  harnessName?: string
   log(level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown): void
 }
 
@@ -262,6 +264,7 @@ export class FactoryRegistry {
           context: {
             config: this.config,
             knownSkillIDs: this.host.knownSkillIDs,
+            harnessName: this.host.harnessName,
           },
         })
         factories.push(factory)

@@ -99,7 +99,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export class Openfactories {
   readonly host: CoreHost
-  readonly options: Required<Pick<CoreOptions, "maxBlockTokens" | "maxReminders" | "maxTraceEvents" | "debug">> &
+  readonly options: Required<
+    Pick<CoreOptions, "maxBlockTokens" | "maxReminders" | "maxTraceEvents" | "harnessName" | "debug">
+  > &
     CoreOptions
   readonly registry: FactoryRegistry
   readonly trace: TraceStore
@@ -125,6 +127,7 @@ export class Openfactories {
       maxBlockTokens: options.maxBlockTokens ?? 4000,
       maxReminders: options.maxReminders ?? 2,
       maxTraceEvents: options.maxTraceEvents ?? 2000,
+      harnessName: options.harnessName ?? "opencode",
       debug: options.debug ?? host.debug ?? false,
     }
     this.registry = new FactoryRegistry({
@@ -133,6 +136,7 @@ export class Openfactories {
       builtinDir: host.builtinFactoriesDir,
       approvals: {},
       knownSkillIDs: options.knownSkillIDs,
+      harnessName: this.options.harnessName,
       log: (level, message, fields) => host.log(level, message, fields),
     })
     this.trace = new TraceStore(this.options.maxTraceEvents)
@@ -553,6 +557,7 @@ export class Openfactories {
       projectRoot: this.projectRoot,
       config: this.registry.repoConfig,
       vcs: this.lastVcs.get(sessionID),
+      sourceTools: this.host.sourceTools,
     }
     const at = this.host.now()
 
@@ -758,7 +763,12 @@ export class Openfactories {
     const events = this.evidence.get(sessionID) ?? []
     const result = stopCheck(ledger, events, {
       maxReminders: this.options.maxReminders,
-      context: { projectRoot: this.projectRoot, config: this.registry.repoConfig, vcs },
+      context: {
+        projectRoot: this.projectRoot,
+        config: this.registry.repoConfig,
+        vcs,
+        sourceTools: this.host.sourceTools,
+      },
       at,
     })
 
@@ -990,7 +1000,7 @@ export class Openfactories {
   }
 
   private listFactories(): string {
-    return renderList(this.registry, this.repoLibrary, this.globalLibrary)
+    return renderList(this.registry, this.repoLibrary, this.globalLibrary, this.options.harnessName)
   }
 
   private pauseOrResume(ledger: SessionLedger, args: string[], action: "pause" | "resume"): string {

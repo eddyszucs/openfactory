@@ -349,6 +349,12 @@ export interface CoreHost {
   }
   /** Sample VCS state. Called on tool and shell events, never polled. */
   vcsStatus?(): Promise<VcsState | undefined>
+  /**
+   * Tool names that modify source files and therefore need path classification
+   * even when a predicate has no explicit `path`. Defaults to the built-in set
+   * exported by `triggers/state.ts`.
+   */
+  sourceTools?: ReadonlySet<string>
   /** True for a subagent/child session. Child sessions are never injected. */
   isChildSession?(sessionID: string): Promise<boolean | undefined>
   /** The parent of a child session, used to mirror delegated evidence. */
@@ -397,6 +403,8 @@ export interface CoreOptions {
   samplePrompts?: string[]
   /** Skill ids already present in the host, for collision lint (R-10). */
   knownSkillIDs?: string[]
+  /** Harness name used in user-facing text. Default `"opencode"`. */
+  harnessName?: string
   debug?: boolean
 }
 

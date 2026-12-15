@@ -23,7 +23,12 @@ function lintSummary(factory: Factory): string {
   return `${warnings} warning${warnings === 1 ? "" : "s"}`
 }
 
-export function renderList(registry: FactoryRegistry, repoRoot: string, globalRoot: string): string {
+export function renderList(
+  registry: FactoryRegistry,
+  repoRoot: string,
+  globalRoot: string,
+  harnessName = "opencode",
+): string {
   const lines: string[] = ["Openfactories libraries", `repo:   ${repoRoot}`, `global: ${globalRoot}`]
   const factories = registry.all()
   if (factories.length === 0) {
@@ -45,7 +50,7 @@ export function renderList(registry: FactoryRegistry, repoRoot: string, globalRo
   }
   lines.push(
     "",
-    "CI is not an event in opencode. A CI failure is only detectable from a matching shell result, or by loading the",
+    `CI is not an event in ${harnessName}. A CI failure is only detectable from a matching shell result, or by loading the`,
     "factory explicitly with /factory <id>.",
   )
   return sanitizeTerminal(lines.join("\n"))

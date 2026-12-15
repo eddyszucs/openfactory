@@ -8,6 +8,8 @@ export interface PredicateContext {
   projectRoot: string
   config: RepoConfig
   vcs?: VcsState
+  /** Host tool names that modify source files. Defaults to `DEFAULT_SOURCE_TOOLS`. */
+  sourceTools?: ReadonlySet<string>
 }
 
 export interface PredicateMatch {
@@ -15,7 +17,22 @@ export interface PredicateMatch {
   detail: string
 }
 
-const SOURCE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch", "str_replace"])
+export const DEFAULT_SOURCE_TOOLS: ReadonlySet<string> = new Set([
+  "edit",
+  "write",
+  "patch",
+  "multiedit",
+  "apply_patch",
+  "str_replace",
+])
+
+function hasSourceTool(sourceTools: ReadonlySet<string>, tool: string): boolean {
+  const lower = tool.toLowerCase()
+  for (const entry of sourceTools) {
+    if (entry.toLowerCase() === lower) return true
+  }
+  return false
+}
 
 // Regex matching has no timeout (a worker thread would be needed for one), so
 // bound the work by capping the value length before applying predicate regexes.
@@ -58,7 +75,8 @@ function toolMatches(predicate: Predicate, event: Extract<Observed, { kind: "too
   if (predicate.tools && !predicate.tools.some((tool) => tool.toLowerCase() === event.tool.toLowerCase())) return null
   const paths = pathsFor(event, context.projectRoot)
   const defaults: PathSpec | undefined = context.config.source
-  const shouldClassify = Boolean(predicate.path) || (predicate.tools ?? []).some((tool) => SOURCE_TOOLS.has(tool.toLowerCase()))
+  const sourceTools = context.sourceTools ?? DEFAULT_SOURCE_TOOLS
+  const shouldClassify = Boolean(predicate.path) || (predicate.tools ?? []).some((tool) => hasSourceTool(sourceTools, tool))
   if (shouldClassify) {
     const matching = paths.filter((value) => pathMatches(value, predicate.path, defaults))
     if (matching.length === 0) return null
