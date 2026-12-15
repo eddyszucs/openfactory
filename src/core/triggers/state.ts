@@ -17,10 +17,15 @@ export interface PredicateMatch {
 
 const SOURCE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch", "str_replace"])
 
-function timeoutSafeRegex(pattern: string, value: string): boolean {
+// Regex matching has no timeout (a worker thread would be needed for one), so
+// bound the work by capping the value length before applying predicate regexes.
+// A match that only occurs after this prefix is intentionally not observed.
+const MAX_PREDICATE_VALUE_LENGTH = 64_000
+
+function boundedRegexMatch(pattern: string, value: string): boolean {
   const compiled = compilePattern(pattern)
   if ("error" in compiled) return false
-  return compiled.regex.test(value)
+  return compiled.regex.test(value.slice(0, MAX_PREDICATE_VALUE_LENGTH))
 }
 
 function pathsFor(event: Extract<Observed, { kind: "tool" }>, projectRoot: string): string[] {
@@ -79,7 +84,7 @@ function requirementMatches(predicate: Predicate, context: PredicateContext): bo
     if (!requirement.vcs) continue
     if (!context.vcs) return false
     if (requirement.vcs.dirty !== undefined && requirement.vcs.dirty !== context.vcs.dirty) return false
-    if (requirement.vcs.branch && !timeoutSafeRegex(requirement.vcs.branch, context.vcs.branch)) return false
+    if (requirement.vcs.branch && !boundedRegexMatch(requirement.vcs.branch, context.vcs.branch)) return false
   }
   return true
 }
@@ -102,7 +107,7 @@ export function evaluatePredicate(
     }
     case "shell": {
       if (event.kind !== "shell") return null
-      if (predicate.command && !timeoutSafeRegex(predicate.command, event.command)) return null
+      if (predicate.command && !boundedRegexMatch(predicate.command, event.command)) return null
       if (!cwdMatches(predicate, event.cwd, context)) return null
       return {
         rule: predicate.id ?? "shell",
@@ -111,10 +116,10 @@ export function evaluatePredicate(
     }
     case "shell.result": {
       if (event.kind !== "result") return null
-      const commandMatches = predicate.command ? timeoutSafeRegex(predicate.command, event.command) : true
+      const commandMatches = predicate.command ? boundedRegexMatch(predicate.command, event.command) : true
       if (!commandMatches) return null
       const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
-      const outputMatches = predicate.output ? timeoutSafeRegex(predicate.output, event.output) : true
+      const outputMatches = predicate.output ? boundedRegexMatch(predicate.output, event.output) : true
       let matched = exitMatches && outputMatches
       if (predicate.negate) matched = !matched
       if (!matched) return null
@@ -127,7 +132,7 @@ export function evaluatePredicate(
       if (event.kind !== "vcs") return null
       let matched = true
       if (predicate.dirty !== undefined) matched &&= event.dirty === predicate.dirty
-      if (predicate.branch) matched &&= timeoutSafeRegex(predicate.branch, event.branch)
+      if (predicate.branch) matched &&= boundedRegexMatch(predicate.branch, event.branch)
       if (predicate.negate) matched = !matched
       if (!matched) return null
       return {

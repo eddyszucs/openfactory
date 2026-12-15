@@ -178,4 +178,24 @@ describe("state predicates", () => {
     const observed: Observed = { kind: "vcs", sessionID: "s", dirty: true, branch: "feature/x" }
     expect(evaluatePredicate(predicate, observed, context)).not.toBeNull()
   })
+
+  it("caps the value length a predicate regex is applied to", () => {
+    const cap = 64_000
+    const predicate: Predicate = { on: "shell.result", output: "NEEDLE" }
+    const result = (output: string): Observed => ({
+      kind: "result",
+      sessionID: "s",
+      callID: "c5",
+      command: "build",
+      exit: 0,
+      output,
+    })
+
+    // Normal input still matches.
+    expect(evaluatePredicate(predicate, result("NEEDLE"), context)).not.toBeNull()
+    // A match ending exactly at the cap is still visible.
+    expect(evaluatePredicate(predicate, result(`${"x".repeat(cap - 6)}NEEDLE`), context)).not.toBeNull()
+    // A match that only exists past the cap is ignored.
+    expect(evaluatePredicate(predicate, result(`${"x".repeat(cap)}NEEDLE`), context)).toBeNull()
+  })
 })
