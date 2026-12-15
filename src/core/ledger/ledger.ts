@@ -16,7 +16,7 @@ import type {
   TriggerMode,
 } from "../types.js"
 import { STAGES } from "../types.js"
-import { contentHash } from "../hash.js"
+import { contentHash, fullContentHash } from "../hash.js"
 import { redact } from "../redact.js"
 
 /** Ledger notes are prose, not shell output; keep them readable while masking secrets. */
@@ -205,6 +205,8 @@ function normalizeRunFactory(value: unknown): RunFactory | undefined {
   const scope = own(value, "scope")
   const stage = own(value, "stage")
   const hash = own(value, "hash")
+  const fullHash = own(value, "fullHash")
+  const fileText = own(value, "fileText")
   if (
     typeof id !== "string" ||
     typeof body !== "string" ||
@@ -262,6 +264,12 @@ function normalizeRunFactory(value: unknown): RunFactory | undefined {
   normalized.description = typeof description === "string" ? description : ""
   normalized.body = body
   normalized.hash = hash
+  normalized.fullHash =
+    typeof fullHash === "string" && fullHash !== ""
+      ? fullHash
+      : typeof fileText === "string"
+        ? fullContentHash(fileText)
+        : hash
   normalized.scope = scope
   normalized.stage = stage as Stage
   normalized.steps = steps

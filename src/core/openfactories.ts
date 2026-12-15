@@ -82,6 +82,7 @@ interface ToolResult {
 
 const TRUST_KEY = "trust"
 const TRUST_VERSION_KEY = "$version"
+const TRUST_FULL_KEY = "$full"
 const TRUST_STORE_VERSION = 1
 
 // Stored evidence is bounded by entry count and by the size/redaction of its
@@ -115,6 +116,7 @@ export class Openfactories {
   private readonly forceFull = new Map<string, Set<string>>()
   private readonly lastVcs = new Map<string, VcsState>()
   private trust: Record<string, Record<string, string>> = {}
+  private fullTrust: Record<string, Record<string, string>> = {}
   private registrySignature = ""
   private lastRegistryAt = 0
   private initialized = false
@@ -141,6 +143,7 @@ export class Openfactories {
       home: host.home,
       builtinDir: host.builtinFactoriesDir,
       approvals: {},
+      fullApprovals: {},
       knownSkillIDs: options.knownSkillIDs,
       harnessName: this.options.harnessName,
       log: (level, message, fields) => host.log(level, message, fields),
@@ -175,7 +178,7 @@ export class Openfactories {
       if (isRecord(stored)) {
         const next: Record<string, Record<string, string>> = {}
         for (const [project, entries] of Object.entries(stored)) {
-          if (project === TRUST_VERSION_KEY) continue
+          if (project === TRUST_VERSION_KEY || project === TRUST_FULL_KEY) continue
           if (!isRecord(entries)) continue
           const clean: Record<string, string> = {}
           for (const [id, hash] of Object.entries(entries)) {
@@ -184,11 +187,25 @@ export class Openfactories {
           next[canonicalKey(project)] = clean
         }
         this.trust = next
+
+        const fullStored = stored[TRUST_FULL_KEY]
+        if (isRecord(fullStored)) {
+          const nextFull: Record<string, Record<string, string>> = {}
+          for (const [project, entries] of Object.entries(fullStored)) {
+            if (!isRecord(entries)) continue
+            const clean: Record<string, string> = {}
+            for (const [id, hash] of Object.entries(entries)) {
+              if (typeof hash === "string") clean[id] = hash
+            }
+            nextFull[canonicalKey(project)] = clean
+          }
+          this.fullTrust = nextFull
+        }
       }
     } catch (error) {
       this.host.log("warn", "cannot read trust store; repo factories stay untrusted", { error: String(error) })
     }
-    this.registry.setApprovals(this.approvals())
+    this.registry.setApprovals(this.approvals(), this.fullApprovals())
     await this.refreshRegistry(true)
     this.initialized = true
     this.host.log("info", "openfactories ready", {
@@ -214,13 +231,21 @@ export class Openfactories {
     return this.trust[this.projectKey()] ?? {}
   }
 
+  fullApprovals(): ApprovalMap {
+    return this.fullTrust[this.projectKey()] ?? {}
+  }
+
   private projectKey(): string {
     return canonicalKey(this.projectRoot)
   }
 
   private async saveTrust(): Promise<void> {
     try {
-      await this.host.storage.set(TRUST_KEY, { [TRUST_VERSION_KEY]: TRUST_STORE_VERSION, ...this.trust })
+      await this.host.storage.set(TRUST_KEY, {
+        [TRUST_VERSION_KEY]: TRUST_STORE_VERSION,
+        ...this.trust,
+        [TRUST_FULL_KEY]: this.fullTrust,
+      })
     } catch (error) {
       this.host.log("warn", "cannot save trust store", { error: String(error) })
     }
@@ -1094,8 +1119,10 @@ export class Openfactories {
     const project = this.projectKey()
     this.trust[project] ??= {}
     this.trust[project][id] = factory.hash
+    this.fullTrust[project] ??= {}
+    this.fullTrust[project][id] = factory.fullHash
     await this.saveTrust()
-    this.registry.setApprovals(this.approvals())
+    this.registry.setApprovals(this.approvals(), this.fullApprovals())
     await this.refreshRegistry(true)
     const warning = factory.valid ? "" : "\nWarning: the file still has lint errors and remains unusable."
     return `Approved "${id}" for this project at content hash ${factory.hash}.${warning}`
@@ -1104,10 +1131,13 @@ export class Openfactories {
   private async revoke(id: string | undefined): Promise<string> {
     if (!id) return "Usage: /factory revoke <id>"
     const project = this.projectKey()
-    if (!this.trust[project]?.[id]) return `Factory "${id}" has no approval in this project.`
-    delete this.trust[project]![id]
+    if (!this.trust[project]?.[id] && !this.fullTrust[project]?.[id]) {
+      return `Factory "${id}" has no approval in this project.`
+    }
+    if (this.trust[project]) delete this.trust[project][id]
+    if (this.fullTrust[project]) delete this.fullTrust[project][id]
     await this.saveTrust()
-    this.registry.setApprovals(this.approvals())
+    this.registry.setApprovals(this.approvals(), this.fullApprovals())
     await this.refreshRegistry(true)
     return `Revoked approval for "${id}". An already active run keeps its snapshot until it closes.`
   }

@@ -1,5 +1,5 @@
 import { parse as parseYaml } from "yaml"
-import { contentHash } from "../hash.js"
+import { contentHash, fullContentHash } from "../hash.js"
 import { isMachineAbsolutePath } from "../paths.js"
 import { compilePattern, MAX_PATTERN_LENGTH } from "../regex.js"
 import { estimateTokens, sanitizeTerminal } from "../text.js"
@@ -748,6 +748,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     body: bodyText,
     fileText: input.fileText,
     hash: contentHash(input.fileText),
+    fullHash: fullContentHash(input.fileText),
     autoinvoke,
     scope,
     stage,

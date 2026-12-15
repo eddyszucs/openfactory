@@ -11,6 +11,7 @@ export interface RegistryHost {
   home: string
   builtinDir?: string
   approvals: ApprovalMap
+  fullApprovals?: ApprovalMap
   knownSkillIDs?: readonly string[]
   /** Harness name passed to factory lint text. Default `"opencode"`. */
   harnessName?: string
@@ -68,8 +69,9 @@ export class FactoryRegistry {
     return this.collisions
   }
 
-  setApprovals(approvals: ApprovalMap): void {
+  setApprovals(approvals: ApprovalMap, fullApprovals?: ApprovalMap): void {
     this.host.approvals = approvals
+    this.host.fullApprovals = fullApprovals
     this.loaded = false
   }
 
@@ -137,7 +139,8 @@ export class FactoryRegistry {
           }
         }
       } else {
-        const approved = this.host.approvals[id] === factory.hash
+        const full = this.host.fullApprovals?.[id]
+        const approved = full !== undefined ? full === factory.fullHash : this.host.approvals[id] === factory.hash
         factory.trusted = approved
         factory.usable = factory.valid && approved
         if (!approved) factory.unusableReason = "untrusted in this project"

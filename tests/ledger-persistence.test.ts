@@ -22,6 +22,7 @@ function sampleRun() {
       description: "How to change code.",
       body: "Playbook body.",
       hash: "hash-1",
+      fullHash: "hash-1",
       scope: "code-style",
       stage: "work",
       steps: [],

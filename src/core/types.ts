@@ -134,6 +134,8 @@ export interface Factory {
   /** Complete file contents, used when an explicit load has to be shown. */
   fileText: string
   hash: string
+  /** Full 64-hex SHA-256 of fileText, used for trust when present. */
+  fullHash: string
   autoinvoke: boolean
   scope: string
   stage: Stage
