@@ -39,6 +39,24 @@ describe("shell module", () => {
     expect(env.RANDOM_VALUE).toBeUndefined()
   })
 
+  it("settles with exit 124 when a command outlives the timeout", async () => {
+    const quote =
+      process.platform === "win32"
+        ? `"${process.execPath.replaceAll('"', '""')}"`
+        : `'${process.execPath.replaceAll("'", `'\\''`)}'`
+    const script =
+      process.platform === "win32"
+        ? '"setTimeout(function(){}, 15000)"'
+        : "'setTimeout(function(){}, 15000)'"
+    const command = `${quote} -e ${script}`
+    const started = Date.now()
+    const result = await runCommand(command, { timeoutMs: 400 })
+    expect(result.timedOut).toBe(true)
+    expect(result.exit).toBe(124)
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(result.output).toBe(`${result.stdout}${result.stderr}`)
+  }, 5_000)
+
   it("runs a command that quotes a path containing a space", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-shell-"))
     const file = path.join(dir, "a b.txt")

@@ -87,6 +87,27 @@ export interface CommandResult {
   timedOut: boolean
 }
 
+function killProcessTree(child: ReturnType<typeof spawn>, platform: NodeJS.Platform): void {
+  if (platform === "win32" && child.pid !== undefined) {
+    // cmd.exe does not terminate its grandchildren on child.kill(), so kill the tree explicitly.
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      env: safeEnvironment(),
+      stdio: "ignore",
+      windowsHide: true,
+    })
+    killer.on("error", () => {
+      try {
+        child.kill()
+      } catch {
+        // The timeout result is already settled; a failed kill is not fatal.
+      }
+    })
+    killer.unref()
+    return
+  }
+  child.kill()
+}
+
 export function runCommand(command: string, options: RunCommandOptions = {}): Promise<CommandResult> {
   const platform = options.platform ?? process.platform
   const line = buildCommandLine(command, platform, options.env ?? process.env)
@@ -103,8 +124,18 @@ export function runCommand(command: string, options: RunCommandOptions = {}): Pr
       stdio: ["ignore", "pipe", "pipe"],
     })
     const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
       timedOut = true
-      child.kill()
+      clearTimeout(timer)
+      killProcessTree(child, platform)
+      resolve({
+        exit: 124,
+        stdout,
+        stderr,
+        output: `${stdout}${stderr}`,
+        timedOut: true,
+      })
     }, timeoutMs)
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8")
