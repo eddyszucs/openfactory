@@ -71,13 +71,10 @@ export async function ensureStateDirectory(root: string, projectDirectory?: stri
   await refuseSymlinkedStateDirectory(root)
   await fs.mkdir(root, { recursive: true, mode: 0o700 })
   await refuseSymlinkedStateDirectory(root)
+  if (process.platform !== "win32") await fs.chmod(root, 0o700).catch(() => undefined)
   if (!projectDirectory || !isInside(projectDirectory, root)) return
   const ignore = path.join(root, ".gitignore")
-  try {
-    await fs.access(ignore)
-  } catch {
-    await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
-  }
+  await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {

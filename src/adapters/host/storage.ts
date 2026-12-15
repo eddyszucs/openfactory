@@ -156,12 +156,9 @@ async function refuseSymlinkedStateDirectory(root: string): Promise<void> {
 /** Create the state directory and keep generated state out of the user's diff. */
 export async function ensureStateDirectory(root: string): Promise<void> {
   await refuseSymlinkedStateDirectory(root)
-  await fs.mkdir(root, { recursive: true })
+  await fs.mkdir(root, { recursive: true, mode: 0o700 })
   await refuseSymlinkedStateDirectory(root)
+  if (process.platform !== "win32") await fs.chmod(root, 0o700).catch(() => undefined)
   const ignore = path.join(root, ".gitignore")
-  try {
-    await fs.access(ignore)
-  } catch {
-    await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
-  }
+  await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
 }

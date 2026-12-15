@@ -190,4 +190,38 @@ describe("state directory symlink protection", () => {
       await fs.rm(base, { recursive: true, force: true })
     }
   })
+
+  it("overwrites a preexisting .gitignore and enforces 0700 on POSIX", async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-state-hardening-"))
+    const hostRoot = path.join(base, "host-state")
+    const codexRoot = path.join(base, "codex-state")
+    try {
+      for (const root of [hostRoot, codexRoot]) {
+        await fs.mkdir(root, { recursive: true })
+        await fs.chmod(root, 0o755).catch(() => undefined)
+        await fs.writeFile(path.join(root, ".gitignore"), "keep-me\n", "utf8")
+      }
+
+      await ensureHostStateDirectory(hostRoot)
+      await ensureCodexStateDirectory(codexRoot, base)
+
+      for (const root of [hostRoot, codexRoot]) {
+        expect(await fs.readFile(path.join(root, ".gitignore"), "utf8")).toBe("*\n")
+        const stats = await fs.stat(root)
+        expect(stats.isDirectory()).toBe(true)
+        if (process.platform !== "win32") {
+          expect(stats.mode & 0o777).toBe(0o700)
+        }
+      }
+
+      const hostStorage = createFileStorage({ root: hostRoot })
+      await hostStorage.set("ledger/parent", { ok: true })
+      expect(await hostStorage.get("ledger/parent")).toEqual({ ok: true })
+      const codexStorage = new FileStorage(codexRoot)
+      await codexStorage.set("ledger/parent", { ok: true })
+      expect(await codexStorage.get("ledger/parent")).toEqual({ ok: true })
+    } finally {
+      await fs.rm(base, { recursive: true, force: true })
+    }
+  })
 })
