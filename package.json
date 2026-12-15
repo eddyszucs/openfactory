@@ -5,6 +5,8 @@
   "main": "./dist/index.js",
   "bin": {
     "openfactories": "./dist/cli.js",
+    "openfactories-claude-host": "./dist/bin/openfactories-claude-host.js",
+    "openfactories-codex-host": "./dist/bin/openfactories-host.js",
     "openfactories-host": "./dist/bin/openfactories-host.js",
     "openfactories-hook": "./dist/bin/openfactories-hook.js",
     "openfactories-mcp": "./dist/bin/openfactories-mcp.js"
