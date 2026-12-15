@@ -56,6 +56,7 @@ async function post(
 describe("Claude trust store", () => {
   it("ignores a repository-shipped trust store and persists approvals outside the repository", async () => {
     const { root, home } = await workspace()
+    const canonicalRoot = await fs.realpath(root)
     const originalFactory = explicitFactory({ body: "Original body." })
     await writeRepoFactory(root, "coding", originalFactory)
     const factoryFile = path.join(root, ".agents", "factories", "coding", "SKILL.md")
@@ -119,7 +120,7 @@ describe("Claude trust store", () => {
         string,
         Record<string, string>
       >
-      expect(storedTrust[canonicalKey(root)]?.coding).toBe(firstHash)
+      expect(storedTrust[canonicalKey(canonicalRoot)]?.coding).toBe(firstHash)
       expect(await fs.readFile(repoTrustPath, "utf8")).toBe(legacyTrust)
 
       const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
@@ -153,7 +154,7 @@ describe("Claude trust store", () => {
         string,
         Record<string, string>
       >
-      expect(updatedTrust[canonicalKey(root)]?.coding).toBe(secondHash)
+      expect(updatedTrust[canonicalKey(canonicalRoot)]?.coding).toBe(secondHash)
       expect(await fs.readFile(repoTrustPath, "utf8")).toBe(legacyTrust)
     } finally {
       await daemon.close()

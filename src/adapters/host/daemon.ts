@@ -340,7 +340,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           ok: true,
           pid: process.pid,
           version: options.version ?? HOST_VERSION,
-          projects: [canonical],
+          projects: [root],
           sessions: sessions.size,
           startedAt: STARTED_AT,
         }
@@ -591,7 +591,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     port,
     token,
     pid: process.pid,
-    project: canonical,
+    project: root,
     startedAt: STARTED_AT,
     version: options.version ?? HOST_VERSION,
   })
@@ -636,7 +636,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     url: `http://127.0.0.1:${port}`,
     token,
     core,
-    projectRoot: canonical,
+    projectRoot: root,
     close,
   }
 }
