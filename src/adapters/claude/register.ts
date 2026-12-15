@@ -774,7 +774,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       } catch {
         // Keep the original failure.
       }
-      throw error
+      // The tool already ran and failed; do not rethrow into the registration
+      // fallback, which would call next(event) a second time.
+      return { deny: `Tool call failed: ${String((error as Error)?.message ?? error)}` }
     }
 
     const status = resultStatus(result)
@@ -816,15 +818,21 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     let decision: any
     try {
       decision = await next(event)
-    } catch {
-      return next(event)
+    } catch (error) {
+      return {
+        decision: "deny",
+        reason: `Openfactories could not check this tool call: ${String((error as Error)?.message ?? error)}`,
+      }
     }
     if (decision && typeof decision === "object" && decision.decision === "ask") {
       const sessionID = await sessionIDOf($)
       await setPendingInput($, state, sessionID, true)
     }
     return decision
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }).catch(async () => ({
+    decision: "deny",
+    reason: "Openfactories could not check this tool call.",
+  }))
 
   on("prompt.submit", async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)

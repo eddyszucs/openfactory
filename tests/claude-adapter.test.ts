@@ -689,4 +689,75 @@ describe("Claude Code mod", () => {
     await submit("five")
     expect(launches).toBe(4)
   })
+
+  it("does not re-run a tool after its failure when the registration fallback is armed", async () => {
+    const { transport, calls } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    const hook = find("tool.call")
+    const event = { tool: "Write", tool_use_id: "call-fail", file_path: "src/a.ts" }
+    let nextCalls = 0
+    const next = async () => {
+      nextCalls += 1
+      throw new Error("tool exploded")
+    }
+
+    let outcome: any
+    let rejected = false
+    try {
+      outcome = await hook($, event, next)
+    } catch {
+      rejected = true
+      // Mirror the registration's `.catch(($, event, next) => next(event))`.
+      try {
+        outcome = await next(event)
+      } catch (fallbackError) {
+        outcome = fallbackError
+      }
+    }
+
+    expect(rejected).toBe(false)
+    expect(nextCalls).toBe(1)
+    expect(outcome).toEqual({ deny: expect.any(String) })
+    const errorEvent = calls.find(
+      (call) => call.path === "/event" && call.body.kind === "tool" && call.body.phase === "after",
+    )
+    expect(errorEvent?.body).toMatchObject({
+      kind: "tool",
+      sessionID: "session-1",
+      callID: "call-fail",
+      tool: "Write",
+      phase: "after",
+      status: "error",
+      paths: ["src/a.ts"],
+      output: "tool exploded",
+    })
+  })
+
+  it("does not call next twice when tool.check's next rejects", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    const hook = find("tool.check")
+    let nextCalls = 0
+    const next = async () => {
+      nextCalls += 1
+      throw new Error("check exploded")
+    }
+
+    let outcome: any
+    let rejected = false
+    try {
+      outcome = await hook($, { tool: "Write" }, next)
+    } catch {
+      rejected = true
+      try {
+        outcome = await next({ tool: "Write" })
+      } catch (fallbackError) {
+        outcome = fallbackError
+      }
+    }
+
+    expect(rejected).toBe(false)
+    expect(nextCalls).toBe(1)
+    expect(outcome).toMatchObject({ decision: "deny" })
+  })
 })
