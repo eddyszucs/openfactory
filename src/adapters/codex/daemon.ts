@@ -401,8 +401,14 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
         }
-        const result = await core.command(typeof record.args === "string" ? record.args : "", sessionID)
-        send(response, 200, { ok: true, result })
+        // Share the MCP tool path so user-only commands pass the same
+        // "the user asked for this" gate instead of calling core directly.
+        const result = await adapter.handleTool(
+          "factory_command",
+          { args: typeof record.args === "string" ? record.args : "" },
+          { session: sessionID },
+        )
+        send(response, 200, { ok: !result.isError, result })
         return
       }
 
