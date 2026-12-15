@@ -142,9 +142,22 @@ export function createFileStorage(options: FileStorageOptions): Storage {
   }
 }
 
+async function refuseSymlinkedStateDirectory(root: string): Promise<void> {
+  let stats
+  try {
+    stats = await fs.lstat(root)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
+  }
+  if (stats.isSymbolicLink()) throw new Error(`refusing symlinked state directory: ${root}`)
+}
+
 /** Create the state directory and keep generated state out of the user's diff. */
 export async function ensureStateDirectory(root: string): Promise<void> {
+  await refuseSymlinkedStateDirectory(root)
   await fs.mkdir(root, { recursive: true })
+  await refuseSymlinkedStateDirectory(root)
   const ignore = path.join(root, ".gitignore")
   try {
     await fs.access(ignore)

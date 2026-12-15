@@ -56,8 +56,21 @@ async function listJsonFiles(root: string, directory = root, output: string[] = 
  * Create the state directory. When the user opts into a project-local store,
  * keep the generated files out of the repository's diff.
  */
+async function refuseSymlinkedStateDirectory(root: string): Promise<void> {
+  let stats
+  try {
+    stats = await fs.lstat(root)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
+  }
+  if (stats.isSymbolicLink()) throw new Error(`refusing symlinked state directory: ${root}`)
+}
+
 export async function ensureStateDirectory(root: string, projectDirectory?: string): Promise<void> {
+  await refuseSymlinkedStateDirectory(root)
   await fs.mkdir(root, { recursive: true, mode: 0o700 })
+  await refuseSymlinkedStateDirectory(root)
   if (!projectDirectory || !isInside(projectDirectory, root)) return
   const ignore = path.join(root, ".gitignore")
   try {

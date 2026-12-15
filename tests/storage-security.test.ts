@@ -2,8 +2,8 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { FileStorage } from "../src/adapters/codex/storage.js"
-import { createFileStorage } from "../src/adapters/host/storage.js"
+import { ensureStateDirectory as ensureCodexStateDirectory, FileStorage } from "../src/adapters/codex/storage.js"
+import { createFileStorage, ensureStateDirectory as ensureHostStateDirectory } from "../src/adapters/host/storage.js"
 
 interface StorageLike {
   get(key: string): Promise<unknown | undefined>
@@ -145,3 +145,49 @@ for (const backend of backends) {
     })
   })
 }
+
+describe("state directory symlink protection", () => {
+  it("refuses a symlinked state directory without writing through it", async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-state-symlink-"))
+    const inside = path.join(base, "inside")
+    const outside = path.join(base, "outside")
+    const stateRoot = path.join(inside, "state")
+    try {
+      await fs.mkdir(inside, { recursive: true })
+      await fs.mkdir(outside, { recursive: true })
+      await fs.symlink(outside, stateRoot, process.platform === "win32" ? "junction" : "dir")
+
+      const checks: { name: string; ensure: () => Promise<void> }[] = [
+        { name: "host", ensure: () => ensureHostStateDirectory(stateRoot) },
+        { name: "codex", ensure: () => ensureCodexStateDirectory(stateRoot, inside) },
+      ]
+      for (const check of checks) {
+        const error = await captureError(check.ensure)
+        expect(error, check.name).toBeInstanceOf(Error)
+        expect((error as Error).message, check.name).toContain(stateRoot)
+        expect((error as Error).message.toLowerCase(), check.name).toContain("symlink")
+        await expect(fs.access(path.join(outside, ".gitignore"))).rejects.toThrow()
+      }
+
+      expect(await fs.readdir(outside)).toEqual([])
+      expect((await fs.lstat(stateRoot)).isSymbolicLink()).toBe(true)
+    } finally {
+      await fs.unlink(stateRoot).catch(() => undefined)
+      await fs.rm(base, { recursive: true, force: true })
+    }
+  })
+
+  it("creates a normal state directory and its .gitignore", async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-state-normal-"))
+    try {
+      const hostRoot = path.join(base, "host-state")
+      const codexRoot = path.join(base, "codex-state")
+      await ensureHostStateDirectory(hostRoot)
+      await ensureCodexStateDirectory(codexRoot, base)
+      expect(await fs.readFile(path.join(hostRoot, ".gitignore"), "utf8")).toBe("*\n")
+      expect(await fs.readFile(path.join(codexRoot, ".gitignore"), "utf8")).toBe("*\n")
+    } finally {
+      await fs.rm(base, { recursive: true, force: true })
+    }
+  })
+})
