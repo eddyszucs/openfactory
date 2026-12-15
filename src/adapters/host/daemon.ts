@@ -5,6 +5,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
+import { isInside } from "../../core/paths.js"
 import { gitStatus } from "../../core/shell/shell.js"
 import type { CoreHost } from "../../core/types.js"
 import {
@@ -234,11 +235,11 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   const track = (sessionID: string, directory?: string): void => {
     lastActivity = Date.now()
     const existing = sessions.get(sessionID)
+    const accepted = directory && isInside(root, directory) ? directory : undefined
     sessions.set(sessionID, {
-      directory: directory ?? existing?.directory ?? host.project.directory,
+      directory: accepted ?? existing?.directory ?? host.project.directory,
       lastSeen: Date.now(),
     })
-    if (directory) host.project.directory = directory
   }
 
   const server = http.createServer((req, res) => {

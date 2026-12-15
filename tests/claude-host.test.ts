@@ -173,6 +173,28 @@ describe("Claude host daemon", () => {
     expect(child.json.error).toContain("child")
   })
 
+  it("keeps the project directory anchored at the root across requests", async () => {
+    const { daemon, root } = await daemonFor()
+    const outside = path.join(path.dirname(root), "outside")
+    await fs.mkdir(outside, { recursive: true })
+
+    const rejected = await post(daemon, "/session-start", {
+      sessionID: "s-outside",
+      projectDirectory: outside,
+    })
+    expect(rejected.status).toBe(200)
+    expect(daemon.core.host.project.directory).toBe(daemon.projectRoot)
+
+    const nested = path.join(root, "sub")
+    await fs.mkdir(nested, { recursive: true })
+    const inside = await post(daemon, "/session-start", {
+      sessionID: "s-inside",
+      projectDirectory: nested,
+    })
+    expect(inside.status).toBe(200)
+    expect(daemon.core.host.project.directory).toBe(daemon.projectRoot)
+  })
+
   it("caps a request body at 1 MiB", async () => {
     const { daemon } = await daemonFor()
     const response = await fetch(`${daemon.url}/event`, {
