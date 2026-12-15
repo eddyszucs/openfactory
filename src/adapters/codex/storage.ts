@@ -5,6 +5,8 @@ import type { CoreHost } from "../../core/types.js"
 
 type Storage = CoreHost["storage"]
 
+const WRITE_WARNING_COOLDOWN_MS = 5 * 60_000
+
 function safeSegment(segment: string): string {
   return encodeURIComponent(segment).replaceAll("%2F", "_").replaceAll("%5C", "_")
 }
@@ -80,14 +82,15 @@ async function writeAtomic(file: string, text: string): Promise<void> {
 /**
  * File-backed JSON storage with an in-memory mirror. The mirror is
  * authoritative for this process, which keeps the core working in a read-only
- * sandbox: a failed write warns once and the ledger lives until the daemon
- * exits (OF-15).
+ * sandbox: failed writes warn at most once per cooldown with a failure count,
+ * and the ledger lives until the daemon exits (OF-15).
  */
 export class FileStorage implements Storage {
   readonly root: string
   private readonly cache = new Map<string, unknown>()
   private readonly loaded = new Set<string>()
-  private wroteWarning = false
+  private writeFailures = 0
+  private lastWriteWarningAt = Number.NEGATIVE_INFINITY
   private readonly onWarning?: (message: string, fields?: unknown) => void
 
   constructor(root: string, onWarning?: (message: string, fields?: unknown) => void) {
@@ -117,9 +120,7 @@ export class FileStorage implements Storage {
     try {
       await writeAtomic(file, JSON.stringify(value))
     } catch (error) {
-      this.warnOnce(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, {
-        error: String(error),
-      })
+      this.warnWriteFailure(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, error)
     }
   }
 
@@ -150,9 +151,15 @@ export class FileStorage implements Storage {
     return { entries, next }
   }
 
-  private warnOnce(message: string, fields?: unknown): void {
-    if (this.wroteWarning) return
-    this.wroteWarning = true
-    this.onWarning?.(message, fields)
+  private warnWriteFailure(message: string, error: unknown): void {
+    this.writeFailures += 1
+    const now = Date.now()
+    if (this.writeFailures > 1 && now - this.lastWriteWarningAt < WRITE_WARNING_COOLDOWN_MS) return
+    this.lastWriteWarningAt = now
+    const failures = this.writeFailures
+    this.onWarning?.(`${message} (${failures} failure${failures === 1 ? "" : "s"})`, {
+      error: String(error),
+      failures,
+    })
   }
 }

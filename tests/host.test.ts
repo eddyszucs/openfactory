@@ -237,4 +237,28 @@ describe("Codex host daemon", () => {
       await cleanup(base)
     }
   })
+
+  it("rate-limits repeated failed-write warnings and reports the failure count", async () => {
+    const base = await workspace()
+    const blocked = path.join(path.dirname(base.root), "not-a-directory")
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+    try {
+      await fs.writeFile(blocked, "x", "utf8")
+      const warnings: { message: string; fields?: unknown }[] = []
+      const storage = new FileStorage(blocked, (message, fields) => warnings.push({ message, fields }))
+      await storage.set("ledger/s1", { sessionID: "s1" })
+      await storage.set("ledger/s2", { sessionID: "s2" })
+      expect(warnings).toHaveLength(1)
+
+      now.mockReturnValue(1_700_000_000_000 + 300_000 + 1)
+      await storage.set("ledger/s3", { sessionID: "s3" })
+      expect(warnings).toHaveLength(2)
+      expect(warnings[1]?.message).toContain("3 failures")
+      expect(warnings[1]?.fields).toMatchObject({ failures: 3 })
+      expect(await storage.get("ledger/s3")).toEqual({ sessionID: "s3" })
+    } finally {
+      now.mockRestore()
+      await cleanup(base)
+    }
+  })
 })
