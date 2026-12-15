@@ -499,7 +499,13 @@ detail that makes a playbook accurate, while the log still holds the exact comma
 - Plugin storage, scoped by plugin id: ledgers, trust approvals (project canonical path, factory id, content hash),
   and last-known registry state.
 - Trust approvals are keyed by layer: a global factory needs none; a repo factory needs one per project and hash. No
-  file inside the repository can create an approval (OF-35).
+  file inside the repository can create an approval (OF-35). Approvals store both the full SHA-256 and the short display
+  hash; the full hash is preferred when present, with legacy short-only approvals accepted.
+- In the Claude Code adapter, the state root (ledgers, trust, daemon storage) is
+  `~/.config/openfactories/host/<project-hash>/`; only the discovery pointer stays under
+  `<project>/.claude/openfactories/daemon.json`. Repository-shipped in-repo trust files are ignored.
+- Ledgers carry an optional host-supplied `sessionEpoch`; an unchanged epoch resumes, a changed epoch starts a fresh
+  ledger. At turn end an unengaged run older than `unengagedTimeoutMs` (default 30 minutes) closes as `abandoned`.
 - Trace: in-memory ring buffer per session, capped at 2000 events, dropped when the session ends. Persistence is
   opt-in (D-7): `/factory export` writes redacted JSONL, and the same file is a replay fixture for `openfactories check`.
 - Ledgers are persisted under `ledger/<sessionID>`. `/factory report` scans that prefix to build the cross-session
