@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { startCodexDaemon } from "../src/adapters/codex/daemon.js"
 import { requestJson } from "../src/adapters/codex/discovery.js"
 import { FileStorage } from "../src/adapters/codex/storage.js"
@@ -182,6 +182,43 @@ describe("Codex host daemon", () => {
       await storage.remove("ledger/s1")
       expect(await storage.get("ledger/s1")).toBeUndefined()
     } finally {
+      await cleanup(base)
+    }
+  })
+
+  it("keeps concurrent writes to the same key from sharing a temp file", async () => {
+    const base = await workspace()
+    const data = path.join(path.dirname(base.root), "storage-race")
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+    const originalRename = fs.rename.bind(fs)
+    const renames: { from: string; to: string }[] = []
+    let releaseRenames: (() => void) | undefined
+    const bothReachedRename = new Promise<void>((resolve) => {
+      releaseRenames = resolve
+    })
+    let renameTail: Promise<unknown> = Promise.resolve()
+    const renameSpy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      renames.push({ from: String(from), to: String(to) })
+      if (renames.length === 2) releaseRenames?.()
+      await bothReachedRename
+      const result = renameTail.then(() => originalRename(from, to))
+      renameTail = result.catch(() => undefined)
+      return result
+    })
+    try {
+      const warnings: string[] = []
+      const storage = new FileStorage(data, (message) => warnings.push(message))
+      await Promise.all([
+        storage.set("ledger/race", { writer: "first" }),
+        storage.set("ledger/race", { writer: "second" }),
+      ])
+      expect(warnings).toEqual([])
+      expect(new Set(renames.map((rename) => rename.from)).size).toBe(2)
+      const onDisk = JSON.parse(await fs.readFile(path.join(data, "ledger", "race.json"), "utf8"))
+      expect([{ writer: "first" }, { writer: "second" }]).toContainEqual(onDisk)
+    } finally {
+      renameSpy.mockRestore()
+      now.mockRestore()
       await cleanup(base)
     }
   })

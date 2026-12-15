@@ -67,7 +67,7 @@ export async function ensureStateDirectory(root: string, projectDirectory?: stri
 
 async function writeAtomic(file: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+  const temporary = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   await fs.writeFile(temporary, text, { encoding: "utf8", mode: 0o600 })
   try {
     await fs.rename(temporary, file)
