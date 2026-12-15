@@ -128,6 +128,42 @@ const backends: { name: string; create(): Promise<Backend> }[] = [
   },
 ]
 
+describe("storage.scan malformed file names", () => {
+  it("tolerates malformed percent-encoding when scanning and collecting ledgers", async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-storage-malformed-"))
+    try {
+      const stateRoot = path.join(base, "state")
+      const repoRoot = path.join(base, "repo")
+      const home = path.join(base, "home")
+      await fs.mkdir(repoRoot, { recursive: true })
+      await fs.mkdir(home, { recursive: true })
+      const storage = createFileStorage({ root: stateRoot })
+      await storage.set("ledger/session-a", ledgerFor("session-a"))
+      await storage.set("ledger/session-b", ledgerFor("session-b"))
+      await fs.writeFile(path.join(stateRoot, "ledger", "%.json"), JSON.stringify({ malformed: true }), "utf8")
+
+      const scan = storage.scan
+      expect(scan).toBeDefined()
+      const result = await scan!.call(storage, { prefix: "ledger/" })
+      const validKeys = result.entries.map((entry) => entry.key).filter((key) => key !== "ledger/%")
+      expect(validKeys).toEqual(["ledger/session-a", "ledger/session-b"])
+      expect(result.entries.find((entry) => entry.key === "ledger/session-a")?.value).toEqual(ledgerFor("session-a"))
+
+      const host: CoreHost = {
+        project: { canonical: repoRoot, directory: repoRoot },
+        home,
+        now: () => Date.now(),
+        log: () => undefined,
+        storage,
+      }
+      const ledgers = await collectLedgers(host)
+      expect(ledgers.map((ledger) => ledger.sessionID).sort()).toEqual(["session-a", "session-b"])
+    } finally {
+      await fs.rm(base, { recursive: true, force: true })
+    }
+  })
+})
+
 for (const backend of backends) {
   describe(`storage.scan contract: ${backend.name}`, () => {
     it("paginates lexicographically with an exclusive last-key cursor", async () => {

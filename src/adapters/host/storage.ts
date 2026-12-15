@@ -24,7 +24,11 @@ function encodeSegment(segment: string): string {
 }
 
 function decodeSegment(segment: string): string {
-  return decodeURIComponent(segment)
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
 }
 
 export function storageKeyToRelative(key: string): string {
