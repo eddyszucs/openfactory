@@ -124,17 +124,27 @@ export function requestJson(
   options: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {},
 ): Promise<JsonResponse> {
   const method = options.method ?? "GET"
+  const timeoutMs = options.timeoutMs ?? 5_000
   const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
   return new Promise((resolve, reject) => {
     let settled = false
+    let deadline: NodeJS.Timeout | undefined
+    const clearDeadline = () => {
+      if (deadline !== undefined) {
+        clearTimeout(deadline)
+        deadline = undefined
+      }
+    }
     const finish = (result: JsonResponse) => {
       if (settled) return
       settled = true
+      clearDeadline()
       resolve(result)
     }
     const fail = (error: Error) => {
       if (settled) return
       settled = true
+      clearDeadline()
       reject(error)
     }
     const request = http.request(
@@ -164,7 +174,11 @@ export function requestJson(
         })
       },
     )
-    request.setTimeout(options.timeoutMs ?? 5_000, () => {
+    deadline = setTimeout(() => {
+      fail(new Error("request timed out"))
+      request.destroy(new Error("request timed out"))
+    }, timeoutMs)
+    request.setTimeout(timeoutMs, () => {
       request.destroy(new Error("request timed out"))
     })
     request.on("error", fail)

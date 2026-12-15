@@ -10,6 +10,7 @@ import {
   ensureDaemon,
   lockPath,
   releaseDaemonLock,
+  requestJson,
 } from "../src/adapters/codex/discovery.js"
 import { canonicalKey } from "../src/core/paths.js"
 import { cleanup, workspace } from "./helpers.js"
@@ -127,6 +128,46 @@ describe("Codex daemon discovery and lock", () => {
       expect(await fs.readFile(lockPath(data), "utf8")).toBe("123")
     } finally {
       await cleanup(base)
+    }
+  })
+
+  it("resolves a normal fast request", async () => {
+    const server = await startHealthServer()
+    try {
+      const response = await requestJson(`http://127.0.0.1:${server.port}/health`, { timeoutMs: 1_000 })
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ ok: true })
+    } finally {
+      await server.close()
+    }
+  })
+
+  it("enforces a total deadline when a response keeps trickling chunks", async () => {
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" })
+      const trickle = setInterval(() => {
+        response.write(" ")
+      }, 50)
+      const finish = setTimeout(() => {
+        clearInterval(trickle)
+        response.end('{"ok":true}')
+      }, 600)
+      response.on("close", () => {
+        clearInterval(trickle)
+        clearTimeout(finish)
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const address = server.address()
+    if (!address || typeof address === "string") throw new Error("trickle server has no port")
+    try {
+      const started = Date.now()
+      await expect(
+        requestJson(`http://127.0.0.1:${address.port}/`, { timeoutMs: 200 }),
+      ).rejects.toThrow(/timed out/i)
+      expect(Date.now() - started).toBeLessThan(1_000)
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     }
   })
 })
