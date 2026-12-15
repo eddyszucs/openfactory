@@ -839,6 +839,82 @@ describe("Claude Code mod", () => {
     expect(checkNextCalls).toBe(1)
   })
 
+  it("fails open for turn.start when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { turn: 1 }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "turn.start" }
+    }
+    await expect(find("turn.start")($, event, next)).resolves.toEqual({
+      event,
+      via: "turn.start",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for turn.complete when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { reason: "answer", isAborted: false }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "turn.complete" }
+    }
+    await expect(find("turn.complete")($, event, next)).resolves.toEqual({
+      event,
+      via: "turn.complete",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for session.start when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { cwd: "C:/repo" }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "session.start" }
+    }
+    await expect(find("session.start")($, event, next)).resolves.toEqual({
+      event,
+      via: "session.start",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for session.end when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { ended: true }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "session.end" }
+    }
+    await expect(find("session.end")($, event, next)).resolves.toEqual({
+      event,
+      via: "session.end",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
   it("keeps the own-tool denial fallback and its next.called passthrough", async () => {
     const { transport } = fakeTransport(() => ({ ok: true }))
     const { find, $ } = createAdapter({ transport })

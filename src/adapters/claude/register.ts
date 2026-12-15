@@ -60,6 +60,26 @@ function failOpen(body: Hook, fallback: Hook = ($, event, next) => next(event)):
   }
 }
 
+/**
+ * Like failOpen, but never invokes next twice: if the body already called next
+ * and that call threw, propagate the failure instead of replaying next(event).
+ */
+function failOpenOnce(body: Hook): Hook {
+  return async ($: ModApi, event: ModEvent, next: ModNext) => {
+    let called = false
+    const guardedNext = (input: ModEvent) => {
+      called = true
+      return next(input)
+    }
+    try {
+      return await body($, event, guardedNext)
+    } catch (error) {
+      if (called) throw error
+      return await next(event)
+    }
+  }
+}
+
 interface Connection {
   port: number
   token: string
@@ -989,7 +1009,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     return next(event)
   }))
 
-  on("turn.start", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("turn.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const rawSessionID = await sessionIDOf($)
     const sessionID = childSessionID(rawSessionID, event.agentId)
     if (typeof event.agentId === "string") {
@@ -1003,9 +1023,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       // The turn continues without the core's counter.
     }
     return next(event)
-  })
+  }))
 
-  on("turn.complete", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("turn.complete", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const rawSessionID = await sessionIDOf($)
     if (typeof event.agentId === "string") {
       const remaining = Math.max(0, (state.childTurns.get(rawSessionID) ?? 1) - 1)
@@ -1065,9 +1085,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     if (reminder) void submitReminder($, state, rawSessionID, reminder)
     if (infos.length > 0) return { text: infos.join("\n") }
     return rendered
-  })
+  }))
 
-  on("session.start", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("session.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
     try {
       await callHost("/session-start", { sessionID, projectDirectory: String(event.cwd ?? "") }, $, state)
@@ -1152,7 +1172,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     }
     invalidate($, "tool.offer")
     return next(event)
-  })
+  }))
 
   on("command.run", { command: "factory" }, failOpen(async ($: ModApi, event: ModEvent) => {
     const sessionID = await sessionIDOf($)
@@ -1206,7 +1226,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     return next(event)
   }))
 
-  on("session.end", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("session.end", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
     state.childTurns.delete(sessionID)
     state.injections.delete(sessionID)
@@ -1218,5 +1238,5 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       // Nothing to clean up if the host is already gone.
     }
     return next(event)
-  })
+  }))
 }
