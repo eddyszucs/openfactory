@@ -409,6 +409,79 @@ describe("stop check", () => {
     }
   })
 
+  it("suppresses only the next stop check after an interrupted turn without closing the run", async () => {
+    const { root, home, host, core } = await workspace()
+    try {
+      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding" }))
+      await core.command("coding", "s1")
+      await core.contextInjection("s1")
+      await core.handle({ kind: "turn", sessionID: "s1", phase: "end", outcome: "interrupted" })
+      expect(core.getLedger("s1")?.lastInterrupted).toBe(true)
+
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(0)
+      const ledger = core.getLedger("s1")
+      expect(ledger?.lastInterrupted).toBe(false)
+      expect(ledger?.runs.coding.state).toBe("active")
+      expect(ledger?.runs.coding.outcome).toBeUndefined()
+      expect(ledger?.runs.coding.engaged).toBe(true)
+      expect(ledger?.runs.coding.reminders).toBe(0)
+      expect(host.logs.some((entry) => entry.message === "stop check skipped: interrupted turn")).toBe(true)
+
+      host.advance(2_000)
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(1)
+      const afterReminder = core.getLedger("s1")
+      expect(afterReminder?.runs.coding.reminders).toBe(1)
+      expect(afterReminder?.runs.coding.state).toBe("active")
+      expect(afterReminder?.runs.coding.outcome).toBeUndefined()
+    } finally {
+      await cleanup({ root })
+    }
+  })
+
+  it("suppresses only the next stop check after a failed turn", async () => {
+    const { root, home, host, core } = await workspace()
+    try {
+      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding" }))
+      await core.command("coding", "s1")
+      await core.contextInjection("s1")
+      await core.handle({ kind: "turn", sessionID: "s1", phase: "end", outcome: "failed" })
+      expect(core.getLedger("s1")?.lastInterrupted).toBe(true)
+
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(0)
+      expect(core.getLedger("s1")?.lastInterrupted).toBe(false)
+      expect(core.getLedger("s1")?.runs.coding.state).toBe("active")
+
+      host.advance(2_000)
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(1)
+    } finally {
+      await cleanup({ root })
+    }
+  })
+
+  it("clears lastInterrupted on the next turn start", async () => {
+    const { root, home, host, core } = await workspace()
+    try {
+      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding" }))
+      await core.command("coding", "s1")
+      await core.contextInjection("s1")
+      await core.handle({ kind: "turn", sessionID: "s1", phase: "end", outcome: "interrupted" })
+      expect(core.getLedger("s1")?.lastInterrupted).toBe(true)
+
+      await core.handle({ kind: "turn", sessionID: "s1", phase: "start" })
+      expect(core.getLedger("s1")?.lastInterrupted).toBe(false)
+
+      host.advance(2_000)
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(1)
+    } finally {
+      await cleanup({ root })
+    }
+  })
+
   it("does not accept an agent's done as evidence for a verify closing step", async () => {
     const { root, home, host, core } = await workspace()
     try {
