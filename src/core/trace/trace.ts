@@ -74,7 +74,11 @@ export class TraceStore {
           at,
           kind: "shell",
           summary: redact(event.command, { maxOutput: 300 }),
-          data: { callID: event.callID, cwd: redact(event.cwd), command: redact(event.command, { maxOutput: 300 }) },
+          data: {
+            callID: event.callID,
+            cwd: redact(event.cwd),
+            command: redact(event.command, { maxOutput: 300 }),
+          },
         }
       case "result":
         return {
@@ -89,18 +93,34 @@ export class TraceStore {
           },
         }
       case "vcs":
-        return { at, kind: "vcs", summary: `${redact(event.branch, { maxOutput: 300 })} ${event.dirty ? "dirty" : "clean"}` }
+        return {
+          at,
+          kind: "vcs",
+          summary: `${redact(event.branch, { maxOutput: 300 })} ${event.dirty ? "dirty" : "clean"}`,
+        }
       case "turn":
-        return { at, kind: "turn", summary: `${event.phase}${event.outcome ? ` ${event.outcome}` : ""}` }
+        return {
+          at,
+          kind: "turn",
+          summary: `${event.phase}${event.outcome ? ` ${event.outcome}` : ""}`,
+        }
       case "factory":
-        return { at, kind: "factory", summary: `${event.factoryID} ${event.action}`, data: { detail: event.detail } }
+        return {
+          at,
+          kind: "factory",
+          summary: `${event.factoryID} ${event.action}`,
+          data: { detail: event.detail === undefined ? undefined : redact(event.detail) },
+        }
     }
   }
 }
 
 export function traceAsText(events: readonly TraceEvent[]): string {
   return events
-    .map((entry) => `[${entry.at}] ${entry.kind}: ${entry.summary}${entry.data ? ` ${JSON.stringify(entry.data)}` : ""}`)
+    .map(
+      (entry) =>
+        `[${entry.at}] ${entry.kind}: ${entry.summary}${entry.data ? ` ${JSON.stringify(entry.data)}` : ""}`,
+    )
     .join("\n")
 }
 
@@ -112,7 +132,11 @@ export function traceToJsonl(events: readonly TraceEvent[]): string {
 
 const TRACE_KINDS = new Set<string>(OBSERVED_KINDS)
 
-export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: string[]; warnings: string[] } {
+export function parseTraceJsonl(text: string): {
+  events: TraceEvent[]
+  errors: string[]
+  warnings: string[]
+} {
   const events: TraceEvent[] = []
   const errors: string[] = []
   const warnings: string[] = []
@@ -123,7 +147,9 @@ export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: s
     try {
       value = JSON.parse(line)
     } catch (error) {
-      errors.push(`line ${index + 1}: invalid JSON (${error instanceof Error ? error.message : String(error)})`)
+      errors.push(
+        `line ${index + 1}: invalid JSON (${error instanceof Error ? error.message : String(error)})`,
+      )
       continue
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -151,7 +177,10 @@ export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: s
       errors.push(`line ${index + 1}: summary must be a string`)
       continue
     }
-    if (record.data !== undefined && (typeof record.data !== "object" || record.data === null || Array.isArray(record.data))) {
+    if (
+      record.data !== undefined &&
+      (typeof record.data !== "object" || record.data === null || Array.isArray(record.data))
+    ) {
       errors.push(`line ${index + 1}: data must be an object when present`)
       continue
     }

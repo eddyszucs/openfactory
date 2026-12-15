@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs"
+import { type Dirent, promises as fs, type Stats } from "node:fs"
 import path from "node:path"
 import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
@@ -40,6 +40,40 @@ export function storageKeySegments(key: string): string[] {
   return segments
 }
 
+function missingPath(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR"].includes(String(error.code)),
+  )
+}
+
+/** Reject any existing symlink component between the storage root and its target. */
+export async function assertNoSymlinkComponents(root: string, target: string): Promise<void> {
+  const resolvedRoot = path.resolve(root)
+  const resolvedTarget = path.resolve(target)
+  const relative = path.relative(resolvedRoot, resolvedTarget)
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`storage path escapes state root: ${target}`)
+  }
+  const segments = relative.split(path.sep).filter((segment) => segment !== "")
+  let current = resolvedRoot
+  for (const segment of ["", ...segments]) {
+    if (segment !== "") current = path.join(current, segment)
+    let stats: Stats
+    try {
+      stats = await fs.lstat(current)
+    } catch (error) {
+      if (missingPath(error)) return
+      throw error
+    }
+    if (stats.isSymbolicLink()) {
+      throw new Error(`storage path contains a symlink: ${current}`)
+    }
+  }
+}
+
 export function storageKeyToRelative(
   key: string,
   encodeSegment: (segment: string) => string = encodeStorageSegment,
@@ -50,7 +84,9 @@ export function storageKeyToRelative(
 }
 
 export function relativeToStorageKey(relative: string): string {
-  const withoutExtension = relative.endsWith(".json") ? relative.slice(0, -".json".length) : relative
+  const withoutExtension = relative.endsWith(".json")
+    ? relative.slice(0, -".json".length)
+    : relative
   return withoutExtension
     .split(path.sep)
     .filter((segment) => segment !== "")
@@ -59,7 +95,7 @@ export function relativeToStorageKey(relative: string): string {
 }
 
 async function collectFiles(directory: string): Promise<string[]> {
-  let entries
+  let entries: Dirent[]
   try {
     entries = await fs.readdir(directory, { withFileTypes: true })
   } catch (error) {
@@ -70,7 +106,8 @@ async function collectFiles(directory: string): Promise<string[]> {
   for (const entry of entries) {
     const full = path.join(directory, entry.name)
     if (entry.isDirectory()) files.push(...(await collectFiles(full)))
-    else if (entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith(".tmp-")) files.push(full)
+    else if (entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith(".tmp-"))
+      files.push(full)
   }
   return files
 }
@@ -97,8 +134,10 @@ export function createFileStorage(options: FileStorageOptions): Storage {
 
   return {
     get: async (key) => {
+      const target = fileFor(key)
+      await assertNoSymlinkComponents(root, target)
       try {
-        const text = await fs.readFile(fileFor(key), "utf8")
+        const text = await fs.readFile(target, "utf8")
         return JSON.parse(text) as unknown
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
@@ -112,9 +151,13 @@ export function createFileStorage(options: FileStorageOptions): Storage {
 
     set: async (key, value) => {
       const target = fileFor(key)
+      await assertNoSymlinkComponents(root, target)
       const directory = path.dirname(target)
       await fs.mkdir(directory, { recursive: true })
-      const temporary = path.join(directory, `.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+      const temporary = path.join(
+        directory,
+        `.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      )
       const body = JSON.stringify(value, null, 2)
       try {
         await fs.writeFile(temporary, body, { encoding: "utf8", mode: 0o600 })
@@ -126,10 +169,20 @@ export function createFileStorage(options: FileStorageOptions): Storage {
     },
 
     remove: async (key) => {
-      await fs.rm(fileFor(key), { force: true })
+      const target = fileFor(key)
+      await assertNoSymlinkComponents(root, target)
+      await fs.rm(target, { force: true })
     },
 
-    scan: async ({ prefix, limit = 100, after }: { prefix: string; limit?: number; after?: string }): Promise<ScanResult> => {
+    scan: async ({
+      prefix,
+      limit = 100,
+      after,
+    }: {
+      prefix: string
+      limit?: number
+      after?: string
+    }): Promise<ScanResult> => {
       const files = await collectFiles(root)
       const keys = files
         .map((file) => relativeToStorageKey(path.relative(root, file)))
@@ -140,8 +193,9 @@ export function createFileStorage(options: FileStorageOptions): Storage {
       const page = keys.slice(index, index + limit)
       const entries: { key: string; value: unknown }[] = []
       for (const key of page) {
-        const value = await fs
-          .readFile(fileFor(key), "utf8")
+        const target = fileFor(key)
+        const value = await assertNoSymlinkComponents(root, target)
+          .then(() => fs.readFile(target, "utf8"))
           .then((text) => JSON.parse(text) as unknown)
           .catch(() => undefined)
         entries.push({ key, value })
@@ -154,7 +208,7 @@ export function createFileStorage(options: FileStorageOptions): Storage {
 }
 
 export async function refuseSymlinkedStateDirectory(root: string): Promise<void> {
-  let stats
+  let stats: Stats
   try {
     stats = await fs.lstat(root)
   } catch (error) {
@@ -173,7 +227,10 @@ export interface StateDirectoryOptions {
  * defaults to true; a project-local store passes false when it should not
  * touch the repository diff.
  */
-export async function prepareStateDirectory(root: string, options: StateDirectoryOptions = {}): Promise<void> {
+export async function prepareStateDirectory(
+  root: string,
+  options: StateDirectoryOptions = {},
+): Promise<void> {
   await refuseSymlinkedStateDirectory(root)
   await fs.mkdir(root, { recursive: true, mode: 0o700 })
   await refuseSymlinkedStateDirectory(root)

@@ -1,6 +1,13 @@
+import {
+  allStepNumbers,
+  closingStepSatisfied,
+  currentStepNumber,
+  nextStep,
+  orderedRuns,
+  totalStepCount,
+} from "../ledger/ledger.js"
 import { estimateTokens, oneLine } from "../text.js"
 import type { Run, RunFactory } from "../types.js"
-import { allStepNumbers, closingStepSatisfied, currentStepNumber, nextStep, orderedRuns, totalStepCount } from "../ledger/ledger.js"
 
 export type InjectionMode = "full" | "digest"
 
@@ -114,8 +121,7 @@ export function renderDigest(run: Run): string {
     }
     lines.push("Call factory_show with this id for the full playbook.")
   }
-  lines.push("</factory>")
-  return neutralizeFence(lines.join("\n"))
+  return `${neutralizeFence(lines.join("\n"))}\n</factory>`
 }
 
 function wantsFull(run: Run, forceFull: ReadonlySet<string> | undefined): boolean {

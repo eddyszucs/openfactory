@@ -6,12 +6,12 @@ export interface RedactOptions {
 }
 
 const SECRET_PATTERNS: RegExp[] = [
-  /\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*/g,
+  /\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi,
   /\b(gh[pousr]_[A-Za-z0-9]{20,})\b/g,
   /\b(sk-[A-Za-z0-9_-]{16,})\b/g,
   /\b(AKIA[0-9A-Z]{16})\b/g,
   /\b(xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
-  /((?:api[_-]?key|secret|password|passwd|token|authorization)\s*[:=]\s*)(["']?)[^\s"',]+/gi,
+  /((?:["']?)(?:api[_-]?key|secret|password|passwd|token|authorization)(?:["']?)\s*[:=]\s*)(["']?)[^\s"',]+/gi,
 ]
 
 /** Mask credential-shaped strings. Applied before anything is stored or shown. */
@@ -30,7 +30,8 @@ export function redactSecrets(value: string): string {
 export function redactHome(value: string, home = os.homedir()): string {
   if (!home) return value
   const normal = home.replaceAll("\\", "/").replace(/\/+$/, "")
-  return value.split(home).join("~").split(normal).join("~")
+  const direct = value.split(home).join("~")
+  return normal === "" ? direct : direct.split(normal).join("~")
 }
 
 /** Redact and, for shell output, reduce to a bounded digest. */

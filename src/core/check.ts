@@ -1,8 +1,9 @@
-import { promises as fs } from "node:fs"
+import { type Dirent, promises as fs } from "node:fs"
 import path from "node:path"
 import { readRepoConfig } from "./config.js"
 import { parseFactory } from "./factory/parse.js"
 import { replayDraft } from "./metafactory/metafactory.js"
+import { isInside } from "./paths.js"
 import { sanitizeTerminal } from "./text.js"
 import { parseTraceJsonl } from "./trace/trace.js"
 import type { Factory, FactoryLayer, LintFinding, RepoConfig } from "./types.js"
@@ -20,7 +21,12 @@ export interface CheckResult {
 }
 
 function ignoreMissing(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && ["ENOENT", "ENOTDIR"].includes(String(error.code)))
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR"].includes(String(error.code)),
+  )
 }
 
 /** Read the same optional config.json the registry uses, without a host. */
@@ -31,9 +37,11 @@ export async function readCheckConfig(factoriesRoot: string): Promise<RepoConfig
 async function fixtureFiles(directory: string): Promise<string[]> {
   const tests = path.join(directory, "tests")
   try {
+    const stat = await fs.lstat(tests)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return []
     const entries = await fs.readdir(tests, { withFileTypes: true })
     return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+      .filter((entry) => entry.isFile() && !entry.isSymbolicLink() && entry.name.endsWith(".jsonl"))
       .sort((left, right) => left.name.localeCompare(right.name))
       .map((entry) => path.join(tests, entry.name))
   } catch (error) {
@@ -53,13 +61,14 @@ export async function checkFactoryLibrary(
   const root = path.resolve(factoriesRoot)
   const config = await readCheckConfig(root)
   const parent = path.dirname(root)
-  const projectRoot = options.projectRoot ?? (path.basename(parent) === ".agents" ? path.dirname(parent) : parent)
+  const projectRoot =
+    options.projectRoot ?? (path.basename(parent) === ".agents" ? path.dirname(parent) : parent)
   const layer = options.layer ?? "repo"
   const findings: CheckFinding[] = []
   let factories = 0
   let fixtures = 0
 
-  let entries
+  let entries: Dirent[]
   try {
     entries = await fs.readdir(root, { withFileTypes: true })
   } catch (error) {
@@ -74,10 +83,22 @@ export async function checkFactoryLibrary(
     return { ok: false, factories, fixtures, findings }
   }
 
+  const realRoot = await fs.realpath(root).catch(() => root)
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue
+    if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue
     const directory = path.join(root, entry.name)
     const file = path.join(directory, "SKILL.md")
+    const realFile = await fs.realpath(file).catch(() => undefined)
+    if (realFile && !isInside(realRoot, realFile)) {
+      findings.push({
+        factory: entry.name,
+        level: "error",
+        rule: "read",
+        message: `refusing to read ${file}: it resolves outside the factory library`,
+        file,
+      })
+      continue
+    }
     let text: string
     try {
       text = await fs.readFile(file, "utf8")

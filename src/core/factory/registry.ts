@@ -1,8 +1,9 @@
-import { promises as fs } from "node:fs"
+import { type Dirent, promises as fs } from "node:fs"
 import path from "node:path"
-import { parseFactory } from "./parse.js"
 import { readRepoConfig } from "../config.js"
+import { isInside } from "../paths.js"
 import type { Factory, FactoryLayer, LintFinding, RepoConfig } from "../types.js"
+import { parseFactory } from "./parse.js"
 
 export type ApprovalMap = Record<string, string>
 
@@ -27,7 +28,9 @@ interface CacheEntry {
 const MISSING = new Set(["ENOENT", "ENOTDIR"])
 
 function ignoreMissing(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && MISSING.has(String(error.code)))
+  return Boolean(
+    error && typeof error === "object" && "code" in error && MISSING.has(String(error.code)),
+  )
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,7 +111,10 @@ export class FactoryRegistry {
         const previous = next.get(factory.id)
         if (previous) {
           collisions.set(factory.id, previous.layer)
-          this.host.log("debug", `factory id collision: ${factory.id} (${previous.layer} replaced by ${layer})`)
+          this.host.log(
+            "debug",
+            `factory id collision: ${factory.id} (${previous.layer} replaced by ${layer})`,
+          )
         }
         next.set(factory.id, factory)
       }
@@ -131,7 +137,10 @@ export class FactoryRegistry {
           const key = `${factory.id}:${missing.join(",")}`
           if (!this.unusableLogged.has(key)) {
             this.unusableLogged.add(key)
-            this.host.log("info", `global factory ${factory.id} unusable here: missing ${missing.join(", ")}`)
+            this.host.log(
+              "info",
+              `global factory ${factory.id} unusable here: missing ${missing.join(", ")}`,
+            )
           }
         } else {
           for (const key of [...this.unusableLogged]) {
@@ -140,7 +149,8 @@ export class FactoryRegistry {
         }
       } else {
         const full = this.host.fullApprovals?.[id]
-        const approved = full !== undefined ? full === factory.fullHash : this.host.approvals[id] === factory.hash
+        const approved =
+          full !== undefined ? full === factory.fullHash : this.host.approvals[id] === factory.hash
         factory.trusted = approved
         factory.usable = factory.valid && approved
         if (!approved) factory.unusableReason = "untrusted in this project"
@@ -174,25 +184,43 @@ export class FactoryRegistry {
   }
 
   private async scanLibrary(layer: FactoryLayer, root: string): Promise<Factory[]> {
-    let entries
+    let entries: Dirent[]
     try {
       entries = await fs.readdir(root, { withFileTypes: true })
     } catch (error) {
-      if (!ignoreMissing(error)) this.host.log("warn", `cannot read factory library ${root}`, { error: String(error) })
+      if (!ignoreMissing(error))
+        this.host.log("warn", `cannot read factory library ${root}`, { error: String(error) })
       return []
     }
 
+    const realRoot = await fs.realpath(root).catch(() => path.resolve(root))
     const files: { id: string; file: string; directory: string }[] = []
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "config.json") continue
+      if (
+        entry.name.startsWith(".") ||
+        entry.name === "node_modules" ||
+        entry.name === "config.json"
+      )
+        continue
+      if (entry.isSymbolicLink()) continue
       const full = path.join(root, entry.name)
       if (entry.isDirectory()) {
         const skill = path.join(full, "SKILL.md")
         try {
           const stat = await fs.stat(skill)
-          if (stat.isFile()) files.push({ id: entry.name, file: skill, directory: full })
+          if (stat.isFile()) {
+            const realSkill = await fs.realpath(skill).catch(() => undefined)
+            if (!realSkill || !isInside(realRoot, realSkill)) {
+              this.host.log("warn", `ignoring factory file outside library: ${skill}`, {
+                path: skill,
+              })
+              continue
+            }
+            files.push({ id: entry.name, file: skill, directory: full })
+          }
         } catch (error) {
-          if (!ignoreMissing(error)) this.host.log("debug", `cannot stat ${skill}`, { error: String(error) })
+          if (!ignoreMissing(error))
+            this.host.log("debug", `cannot stat ${skill}`, { error: String(error) })
         }
         continue
       }
