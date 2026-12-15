@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 import { scrubCredentialEnvironment } from "../hostkit/env.js"
 import { spawnNode } from "../hostkit/spawn.js"
-import { startHostDaemon, HOST_VERSION } from "./daemon.js"
+import { HOST_VERSION, startHostDaemon } from "./daemon.js"
 
 interface Arguments {
   project?: string
@@ -14,6 +14,7 @@ interface Arguments {
   version: string
   detach: boolean
   daemonChild: boolean
+  help: boolean
   maxBlockTokens?: number
   maxReminders?: number
   maxTraceEvents?: number
@@ -35,6 +36,7 @@ function parse(argv: readonly string[]): Arguments {
     version: HOST_VERSION,
     detach: false,
     daemonChild: false,
+    help: false,
     generateSkills: false,
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -67,6 +69,8 @@ function parse(argv: readonly string[]): Arguments {
       parsed.detach = true
     } else if (argument === "--daemon-child") {
       parsed.daemonChild = true
+    } else if (argument === "--help" || argument === "-h") {
+      parsed.help = true
     } else if (argument === "--generate-skills") {
       parsed.generateSkills = true
     } else if (argument === "--max-block-tokens") {
@@ -90,9 +94,15 @@ function parse(argv: readonly string[]): Arguments {
       if (text) {
         try {
           const value = JSON.parse(text) as unknown
-          if (Array.isArray(value)) parsed.samplePrompts = value.filter((entry): entry is string => typeof entry === "string")
+          if (Array.isArray(value))
+            parsed.samplePrompts = value.filter(
+              (entry): entry is string => typeof entry === "string",
+            )
         } catch {
-          parsed.samplePrompts = text.split("|").map((entry) => entry.trim()).filter(Boolean)
+          parsed.samplePrompts = text
+            .split("|")
+            .map((entry) => entry.trim())
+            .filter(Boolean)
         }
       }
     } else if (argument === "--log-file") {
@@ -139,7 +149,9 @@ async function launchDetached(args: Arguments, argv: readonly string[]): Promise
   }
   const project = path.resolve(args.project)
   const discovery = args.discovery ?? path.join(project, ".claude", "openfactories", "daemon.json")
-  const childArguments = argv.filter((argument) => argument !== "--detach" && argument !== "--daemon-child")
+  const childArguments = argv.filter(
+    (argument) => argument !== "--detach" && argument !== "--daemon-child",
+  )
   const script = process.argv[1]
   if (!script) {
     console.error("openfactories host: cannot locate the daemon script")
@@ -187,6 +199,12 @@ async function launchDetached(args: Arguments, argv: readonly string[]): Promise
 
 export async function runDaemonCli(argv: readonly string[]): Promise<number> {
   const args = parse(argv)
+  if (args.help) {
+    console.log(
+      "Usage: openfactories-claude-host --project <dir> --token <token> [--detach] [--debug] [--discovery <file>] [--port <n>] [--version <version>]",
+    )
+    return 0
+  }
   if (!args.token) {
     const fromEnv = process.env[TOKEN_ENV]
     if (fromEnv) args.token = fromEnv
