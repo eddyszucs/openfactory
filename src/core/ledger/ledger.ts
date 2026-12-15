@@ -328,12 +328,16 @@ export function rememberPromptKey(ledger: SessionLedger, key: string): boolean {
   return true
 }
 
+/** Maximum onceConsumed keys retained per factory; oldest keys are trimmed on push. */
+export const ONCE_CONSUMED_LIMIT = 500
+
 export function consumeOnce(ledger: SessionLedger, factoryID: string, predicateID: string): boolean {
   ledger.onceConsumed ??= {}
   const list = (ledger.onceConsumed[factoryID] ??= [])
   const key = predicateID
   if (list.includes(key)) return false
   list.push(key)
+  if (list.length > ONCE_CONSUMED_LIMIT) list.splice(0, list.length - ONCE_CONSUMED_LIMIT)
   return true
 }
 
