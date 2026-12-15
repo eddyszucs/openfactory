@@ -101,7 +101,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class Openfactories {
   readonly host: CoreHost
   readonly options: Required<
-    Pick<CoreOptions, "maxBlockTokens" | "maxReminders" | "maxTraceEvents" | "harnessName" | "debug">
+    Pick<
+      CoreOptions,
+      "maxBlockTokens" | "maxReminders" | "unengagedTimeoutMs" | "maxTraceEvents" | "harnessName" | "debug"
+    >
   > &
     CoreOptions
   readonly registry: FactoryRegistry
@@ -134,6 +137,7 @@ export class Openfactories {
       ...options,
       maxBlockTokens: options.maxBlockTokens ?? 4000,
       maxReminders: options.maxReminders ?? 2,
+      unengagedTimeoutMs: options.unengagedTimeoutMs ?? 1_800_000,
       maxTraceEvents: options.maxTraceEvents ?? 2000,
       harnessName: options.harnessName ?? "opencode",
       debug: options.debug ?? host.debug ?? false,
@@ -732,6 +736,31 @@ export class Openfactories {
       this.host.log("debug", "pending-input check failed; continuing", { error: String(error) })
     }
 
+    const now = this.host.now()
+    let closedUnengaged = false
+    for (const run of Object.values(ledger.runs)) {
+      if (run.state === "closed" || run.state === "paused" || run.engaged) continue
+      if (now - run.activatedAt < this.options.unengagedTimeoutMs) continue
+      closeRun(run, "abandoned")
+      closedUnengaged = true
+      this.logDecision(sessionID, run.factory.id, "close", {
+        outcome: "abandoned",
+        reason: "unengaged timeout",
+      })
+      this.trace.add(
+        sessionID,
+        {
+          kind: "factory",
+          sessionID,
+          factoryID: run.factory.id,
+          action: "closed",
+          detail: "abandoned: unengaged timeout",
+        },
+        now,
+      )
+    }
+    if (closedUnengaged) await this.persist(ledger)
+
     const engaged = Object.values(ledger.runs).filter(
       (run) => run.state !== "closed" && run.state !== "paused" && run.engaged,
     )
@@ -740,7 +769,6 @@ export class Openfactories {
       return
     }
 
-    const now = this.host.now()
     if (ledger.lastTurnEndAt && now - ledger.lastTurnEndAt < 1_500) {
       this.host.log("debug", "duplicate turn-end signal ignored", { sessionID })
       return

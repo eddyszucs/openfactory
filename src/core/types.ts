@@ -412,6 +412,8 @@ export interface CoreOptions {
   maxBlockTokens?: number
   /** Reminder limit per run. Default 2. */
   maxReminders?: number
+  /** Time in ms before an unengaged run closes as abandoned at turn end. Default 1_800_000. */
+  unengagedTimeoutMs?: number
   /** Trace ring-buffer size. Default 2000. */
   maxTraceEvents?: number
   /** Turn dry-run matching in `/factory check` with these prompts. */
