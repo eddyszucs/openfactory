@@ -71,3 +71,14 @@ jobs:
 
       - name: Check docs
         run: npm run check:docs
+
+  # Branch protection requires the legacy `test` check context. This gate keeps
+  # that context meaningful while the matrix jobs carry the platform/node names.
+  test:
+    name: test
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm verification matrix passed
+        run: echo "All verification matrix jobs passed"
