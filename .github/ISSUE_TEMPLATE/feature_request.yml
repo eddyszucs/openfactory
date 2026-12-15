@@ -1,0 +1,53 @@
+name: Feature or idea request
+description: Suggest a new factory capability, trigger, adapter, command or workflow.
+title: "[Idea]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the job you want Openfactories to handle and the behavior you expect. Small fixes and focused
+        improvements can go straight to a pull request. Do not include secrets, credentials, tokens or private data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What repeatable job or workflow is not handled well today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should happen? Include an example factory, trigger, command or output if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or current workarounds you have tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Triggers and closing checks
+        - Factory format, lint and libraries
+        - Injection, tools or /factory commands
+        - OpenCode adapter
+        - Claude Code adapter
+        - Codex adapter
+        - Host-free CLI or fixtures
+        - Documentation or contributor experience
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I did not include secrets, credentials or private data in this request.
+          required: true
