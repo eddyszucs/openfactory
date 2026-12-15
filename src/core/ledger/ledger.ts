@@ -48,6 +48,12 @@ function finiteNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
 }
 
+function validEpoch(value: unknown): string | number | undefined {
+  if (typeof value === "string") return value
+  if (typeof value === "number" && Number.isFinite(value)) return value
+  return undefined
+}
+
 function stringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((entry): entry is string => typeof entry === "string")
@@ -436,6 +442,8 @@ export function migrateLedger(value: unknown, expectedSessionID?: string): Sessi
     candidates,
     promptKeys: stringArray(own(value, "promptKeys")),
   }
+  const epoch = validEpoch(own(value, "epoch"))
+  if (epoch !== undefined) ledger.epoch = epoch
   const suppressionsValue = own(value, "intentSuppressions")
   if (Array.isArray(suppressionsValue)) {
     const suppressions: IntentSuppression[] = []
@@ -462,8 +470,11 @@ export function migrateLedger(value: unknown, expectedSessionID?: string): Sessi
   return ledger
 }
 
-export function createLedger(sessionID: string): SessionLedger {
-  return { version: 1, sessionID, order: [], runs: {}, candidates: [], promptKeys: [] }
+export function createLedger(sessionID: string, epoch?: string | number): SessionLedger {
+  const ledger: SessionLedger = { version: 1, sessionID, order: [], runs: {}, candidates: [], promptKeys: [] }
+  const clean = validEpoch(epoch)
+  if (clean !== undefined) ledger.epoch = clean
+  return ledger
 }
 
 export function runFactory(factory: Factory): RunFactory {

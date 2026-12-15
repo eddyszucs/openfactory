@@ -223,6 +223,11 @@ export interface SessionLedger {
   /** Persisted ledger schema version. Missing means a legacy pre-version ledger. */
   version?: number
   sessionID: string
+  /**
+   * Host-supplied epoch of the logical session (string or finite number).
+   * Missing on legacy ledgers; adopted from the host on restore when present.
+   */
+  epoch?: string | number
   /** Activation order of runs, by factory id. */
   order: string[]
   runs: Record<string, Run>
@@ -370,6 +375,14 @@ export interface CoreHost {
    * exported by `triggers/state.ts`.
    */
   sourceTools?: ReadonlySet<string>
+  /**
+   * Optional epoch identifying the logical session behind a reused session id
+   * (for example a thread incarnation or reuse counter). When the host supplies
+   * a different epoch than the stored ledger, the core starts a fresh ledger;
+   * when unchanged or absent, resume behavior is preserved. Errors are treated
+   * as undefined. Host adapters that reuse session ids should implement this.
+   */
+  sessionEpoch?(sessionID: string): Promise<string | number | undefined>
   /** True for a subagent/child session. Child sessions are never injected. */
   isChildSession?(sessionID: string): Promise<boolean | undefined>
   /** The parent of a child session, used to mirror delegated evidence. */

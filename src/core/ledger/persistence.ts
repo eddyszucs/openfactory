@@ -5,6 +5,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+function validEpoch(value: unknown): string | number | undefined {
+  if (typeof value === "string") return value
+  if (typeof value === "number" && Number.isFinite(value)) return value
+  return undefined
+}
+
+async function resolveSessionEpoch(host: CoreHost, sessionID: string): Promise<string | number | undefined> {
+  try {
+    return validEpoch(await host.sessionEpoch?.(sessionID))
+  } catch {
+    return undefined
+  }
+}
+
 function storedLedgerDroppedRuns(stored: unknown, migrated: SessionLedger): boolean {
   if (!isRecord(stored)) return true
   const runsValue = Object.prototype.hasOwnProperty.call(stored, "runs") ? stored.runs : undefined
@@ -22,14 +36,27 @@ function storedLedgerDroppedRuns(stored: unknown, migrated: SessionLedger): bool
  * fresh ledger is returned instead. Storage failures fall back to memory.
  */
 export async function loadLedger(host: CoreHost, sessionID: string): Promise<SessionLedger> {
-  let ledger = createLedger(sessionID)
+  const currentEpoch = await resolveSessionEpoch(host, sessionID)
+  let ledger = createLedger(sessionID, currentEpoch)
   try {
     const stored = await host.storage.get(`ledger/${sessionID}`)
     if (stored !== undefined) {
       const migrated = migrateLedger(stored, sessionID)
       const invalid = !migrated || storedLedgerDroppedRuns(stored, migrated)
       if (migrated && !invalid) {
-        ledger = migrated
+        if (currentEpoch !== undefined && migrated.epoch !== undefined && migrated.epoch !== currentEpoch) {
+          host.log("warn", `session epoch changed for ${sessionID}; starting fresh ledger`, {
+            sessionID,
+            storedEpoch: migrated.epoch,
+            currentEpoch,
+          })
+          ledger = createLedger(sessionID, currentEpoch)
+        } else {
+          if (currentEpoch !== undefined && migrated.epoch === undefined) {
+            migrated.epoch = currentEpoch
+          }
+          ledger = migrated
+        }
       } else {
         const backupKey = `ledger/${sessionID}.corrupt`
         host.log(
@@ -42,11 +69,11 @@ export async function loadLedger(host: CoreHost, sessionID: string): Promise<Ses
         } catch (error) {
           host.log("warn", `cannot back up corrupt ledger for ${sessionID}`, { error: String(error) })
         }
-        ledger = createLedger(sessionID)
+        ledger = createLedger(sessionID, currentEpoch)
       }
     }
   } catch (error) {
-    ledger = createLedger(sessionID)
+    ledger = createLedger(sessionID, currentEpoch)
     host.log("warn", `cannot restore ledger for ${sessionID}; using memory`, { error: String(error) })
   }
   return ledger
