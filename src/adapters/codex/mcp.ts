@@ -316,13 +316,20 @@ export function createDaemonToolCaller(options: DaemonToolCallerOptions = {}): M
   }
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
+
 class StdioTransport {
   private readonly output: Writable
-  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+  private readonly requestTimeoutMs: number
+  private readonly pending = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
+  >()
   private nextID = 1
 
-  constructor(output: Writable) {
+  constructor(output: Writable, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
     this.output = output
+    this.requestTimeoutMs = requestTimeoutMs
   }
 
   send(message: unknown): void {
@@ -333,7 +340,14 @@ class StdioTransport {
     const id = this.nextID
     this.nextID += 1
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        const entry = this.pending.get(id)
+        if (!entry) return
+        this.pending.delete(id)
+        entry.reject(new Error(`MCP request timed out after ${this.requestTimeoutMs}ms: ${method}`))
+      }, this.requestTimeoutMs)
+      timer.unref()
+      this.pending.set(id, { resolve, reject, timer })
       this.send({ jsonrpc: "2.0", id, method, params })
     })
   }
@@ -345,6 +359,7 @@ class StdioTransport {
     const entry = this.pending.get(id)
     if (!entry) return false
     this.pending.delete(id)
+    clearTimeout(entry.timer)
     if (message.error !== undefined) {
       const error = asRecord(message.error)
       entry.reject(new Error(typeof error?.message === "string" ? error.message : "MCP request failed"))
@@ -355,7 +370,10 @@ class StdioTransport {
   }
 
   close(): void {
-    for (const entry of this.pending.values()) entry.reject(new Error("MCP transport closed"))
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer)
+      entry.reject(new Error("MCP transport closed"))
+    }
     this.pending.clear()
   }
 }
@@ -365,11 +383,12 @@ export interface McpStdioOptions {
   output: Writable
   callTool: McpToolCaller
   onError?: (error: unknown) => void
+  requestTimeoutMs?: number
 }
 
 /** Newline-delimited JSON-RPC over stdio, the MCP stdio framing. */
 export async function runMcpServer(options: McpStdioOptions): Promise<void> {
-  const transport = new StdioTransport(options.output)
+  const transport = new StdioTransport(options.output, options.requestTimeoutMs)
   const elicit: McpElicitor = async (form) => {
     mcpLog("elicitation request", { title: form.title, fields: form.fields.map((field) => field.key) })
     const result = await transport.request("elicitation/create", {
