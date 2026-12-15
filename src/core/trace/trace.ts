@@ -1,5 +1,5 @@
 import { redact } from "../redact.js"
-import type { Observed } from "../types.js"
+import { OBSERVED_KINDS, type Observed } from "../types.js"
 
 export const TRACE_VERSION = 1
 
@@ -101,7 +101,7 @@ export function traceToJsonl(events: readonly TraceEvent[]): string {
   return `${events.map((entry) => JSON.stringify({ ...entry, version: TRACE_VERSION })).join("\n")}\n`
 }
 
-const TRACE_KINDS = new Set(["prompt", "tool", "shell", "result", "vcs", "turn", "factory"])
+const TRACE_KINDS = new Set<string>(OBSERVED_KINDS)
 
 export function parseTraceJsonl(text: string): { events: TraceEvent[]; errors: string[]; warnings: string[] } {
   const events: TraceEvent[] = []

@@ -9,6 +9,12 @@ export type Stage = "work" | "verify" | "ship" | "review"
 
 export const STAGES: readonly Stage[] = ["work", "verify", "ship", "review"]
 
+export const OBSERVED_KINDS = ["prompt", "tool", "shell", "result", "vcs", "turn", "factory"] as const
+export type ObservedKind = (typeof OBSERVED_KINDS)[number]
+
+export const PREDICATE_KINDS = ["tool", "shell", "shell.result", "vcs"] as const
+export type PredicateKind = (typeof PREDICATE_KINDS)[number]
+
 export type FactoryLayer = "builtin" | "global" | "repo"
 
 export type TriggerMode = "explicit" | "intent" | "state"
@@ -38,7 +44,7 @@ export interface VcsCondition {
 export interface Predicate {
   /** Stable id used in evidence and in `/factory why`. */
   id?: string
-  on: "tool" | "shell" | "shell.result" | "vcs"
+  on: PredicateKind
   /** Tool names for `on: tool`. */
   tools?: string[]
   /** Path globs for `on: tool`. Defaults to the repo config's `source` block. */

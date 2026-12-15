@@ -107,6 +107,54 @@ function requirementMatches(predicate: Predicate, context: PredicateContext): bo
   return true
 }
 
+type PredicateEvaluator = (
+  predicate: Predicate,
+  event: Observed,
+  context: PredicateContext,
+) => PredicateMatch | null
+
+const PREDICATE_EVALUATORS: Record<Predicate["on"], PredicateEvaluator> = {
+  tool: (predicate, event, context) => {
+    if (event.kind !== "tool" || event.phase !== "before") return null
+    return toolMatches(predicate, event, context)
+  },
+  shell: (predicate, event, context) => {
+    if (event.kind !== "shell") return null
+    if (predicate.command && !boundedRegexMatch(predicate.command, event.command)) return null
+    if (!cwdMatches(predicate, event.cwd, context)) return null
+    return {
+      rule: predicate.id ?? "shell",
+      detail: `${oneLine(event.command, 120)} (call ${event.callID})`,
+    }
+  },
+  "shell.result": (predicate, event) => {
+    if (event.kind !== "result") return null
+    const commandMatches = predicate.command ? boundedRegexMatch(predicate.command, event.command) : true
+    if (!commandMatches) return null
+    const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
+    const outputMatches = predicate.output ? boundedRegexMatch(predicate.output, event.output) : true
+    let matched = exitMatches && outputMatches
+    if (predicate.negate) matched = !matched
+    if (!matched) return null
+    return {
+      rule: predicate.id ?? "shell.result",
+      detail: `${oneLine(event.command, 100)} exited ${event.exit}${predicate.negate ? " and did not match the excluded output" : ""}`,
+    }
+  },
+  vcs: (predicate, event) => {
+    if (event.kind !== "vcs") return null
+    let matched = true
+    if (predicate.dirty !== undefined) matched &&= event.dirty === predicate.dirty
+    if (predicate.branch) matched &&= boundedRegexMatch(predicate.branch, event.branch)
+    if (predicate.negate) matched = !matched
+    if (!matched) return null
+    return {
+      rule: predicate.id ?? "vcs",
+      detail: `branch ${event.branch}, ${event.dirty ? "dirty" : "clean"}`,
+    }
+  },
+}
+
 /**
  * Evaluate one predicate against one normalized event. `once` is handled by the
  * ledger; a pure predicate only answers "does this observation match".
@@ -118,49 +166,11 @@ export function evaluatePredicate(
 ): PredicateMatch | null {
   if (!requirementMatches(predicate, context)) return null
 
-  switch (predicate.on) {
-    case "tool": {
-      if (event.kind !== "tool" || event.phase !== "before") return null
-      return toolMatches(predicate, event, context)
-    }
-    case "shell": {
-      if (event.kind !== "shell") return null
-      if (predicate.command && !boundedRegexMatch(predicate.command, event.command)) return null
-      if (!cwdMatches(predicate, event.cwd, context)) return null
-      return {
-        rule: predicate.id ?? "shell",
-        detail: `${oneLine(event.command, 120)} (call ${event.callID})`,
-      }
-    }
-    case "shell.result": {
-      if (event.kind !== "result") return null
-      const commandMatches = predicate.command ? boundedRegexMatch(predicate.command, event.command) : true
-      if (!commandMatches) return null
-      const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
-      const outputMatches = predicate.output ? boundedRegexMatch(predicate.output, event.output) : true
-      let matched = exitMatches && outputMatches
-      if (predicate.negate) matched = !matched
-      if (!matched) return null
-      return {
-        rule: predicate.id ?? "shell.result",
-        detail: `${oneLine(event.command, 100)} exited ${event.exit}${predicate.negate ? " and did not match the excluded output" : ""}`,
-      }
-    }
-    case "vcs": {
-      if (event.kind !== "vcs") return null
-      let matched = true
-      if (predicate.dirty !== undefined) matched &&= event.dirty === predicate.dirty
-      if (predicate.branch) matched &&= boundedRegexMatch(predicate.branch, event.branch)
-      if (predicate.negate) matched = !matched
-      if (!matched) return null
-      return {
-        rule: predicate.id ?? "vcs",
-        detail: `branch ${event.branch}, ${event.dirty ? "dirty" : "clean"}`,
-      }
-    }
-    default:
-      return null
-  }
+  const evaluator = Object.hasOwn(PREDICATE_EVALUATORS, predicate.on)
+    ? PREDICATE_EVALUATORS[predicate.on]
+    : undefined
+  if (!evaluator) return null
+  return evaluator(predicate, event, context)
 }
 
 export function evaluateAny(

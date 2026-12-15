@@ -18,7 +18,7 @@ import type {
   StepInfo,
   FactorySource,
 } from "../types.js"
-import { STAGES } from "../types.js"
+import { PREDICATE_KINDS, STAGES } from "../types.js"
 
 export interface ParseContext {
   config?: RepoConfig
@@ -98,6 +98,7 @@ export function parseBodySections(body: string): {
 }
 
 const STAGE_SET = new Set<string>(STAGES)
+const PREDICATE_KIND_SET = new Set<string>(PREDICATE_KINDS)
 const ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 function asString(value: unknown): string | undefined {
@@ -162,11 +163,11 @@ export function parsePredicate(
     return undefined
   }
   const on = asString(value.on)
-  if (!on || !["tool", "shell", "shell.result", "vcs"].includes(on)) {
+  if (!on || !PREDICATE_KIND_SET.has(on)) {
     findings.push({
       level: "error",
       rule: "trigger-on",
-      message: `${where}.on must be one of tool, shell, shell.result, vcs`,
+      message: `${where}.on must be one of ${PREDICATE_KINDS.join(", ")}`,
     })
     return undefined
   }

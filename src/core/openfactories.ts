@@ -80,6 +80,8 @@ interface ToolResult {
   isError?: boolean
 }
 
+type EventHandler = (ledger: SessionLedger, event: Observed) => Promise<void>
+
 const TRUST_KEY = "trust"
 const TRUST_VERSION_KEY = "$version"
 const TRUST_STORE_VERSION = 1
@@ -119,6 +121,27 @@ export class Openfactories {
   private initialized = false
   private initializing: Promise<void> | undefined
   private mining: { sessionID: string; trace: ReturnType<TraceStore["get"]>; activeScopes: string[] } | undefined
+  private readonly eventHandlers: Record<Observed["kind"], EventHandler> = {
+    prompt: async (ledger, event) => {
+      if (event.kind === "prompt") await this.handlePrompt(ledger, event)
+    },
+    tool: async (ledger, event) => {
+      if (event.kind === "tool" && event.phase === "before") await this.processEvent(ledger, event)
+    },
+    shell: (ledger, event) => this.processEvent(ledger, event),
+    result: (ledger, event) => this.processEvent(ledger, event),
+    vcs: (ledger, event) => this.processEvent(ledger, event),
+    turn: async (ledger, event) => {
+      if (event.kind !== "turn") return
+      if (event.phase === "start") {
+        ledger.turn = (ledger.turn ?? 0) + 1
+        ledger.lastInterrupted = false
+      } else if (event.outcome === "interrupted" || event.outcome === "failed") {
+        ledger.lastInterrupted = true
+      }
+    },
+    factory: async () => {},
+  }
 
   constructor(host: CoreHost, options: CoreOptions = {}) {
     this.host = host
@@ -418,6 +441,16 @@ export class Openfactories {
 
   async handle(event: Observed): Promise<void> {
     await this.initialize()
+    const handler = Object.hasOwn(this.eventHandlers, event.kind)
+      ? this.eventHandlers[event.kind]
+      : undefined
+    if (!handler) {
+      this.host.log("warn", `unknown observed event kind "${String((event as { kind?: unknown }).kind)}"; ignoring`, {
+        sessionID: event.sessionID,
+        kind: (event as { kind?: unknown }).kind,
+      })
+      return
+    }
     if (await this.isChild(event.sessionID)) {
       if (event.kind === "prompt" || event.kind === "turn") {
         this.host.log("debug", "ignoring child session prompt or turn", {
@@ -448,32 +481,7 @@ export class Openfactories {
     this.trace.add(event.sessionID, event, at)
     this.recordEvidence(event.sessionID, event, at)
 
-    if (event.kind === "turn") {
-      if (event.phase === "start") {
-        ledger.turn = (ledger.turn ?? 0) + 1
-        ledger.lastInterrupted = false
-      } else if (event.outcome === "interrupted" || event.outcome === "failed") {
-        ledger.lastInterrupted = true
-      }
-      await this.persist(ledger)
-      return
-    }
-
-    switch (event.kind) {
-      case "prompt":
-        await this.handlePrompt(ledger, event)
-        break
-      case "tool":
-        if (event.phase === "before") await this.processEvent(ledger, event)
-        break
-      case "shell":
-      case "result":
-      case "vcs":
-        await this.processEvent(ledger, event)
-        break
-      case "factory":
-        break
-    }
+    await handler(ledger, event)
     await this.persist(ledger)
   }
 
