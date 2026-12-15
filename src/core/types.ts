@@ -217,6 +217,8 @@ export interface IntentSuppression {
 }
 
 export interface SessionLedger {
+  /** Persisted ledger schema version. Missing means a legacy pre-version ledger. */
+  version?: number
   sessionID: string
   /** Activation order of runs, by factory id. */
   order: string[]

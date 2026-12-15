@@ -14,6 +14,7 @@ import {
   markCompacted,
   markEngaged,
   markInjected,
+  migrateLedger,
   missingClosing,
   nextStep,
   onceConsumed,
@@ -46,7 +47,6 @@ import type {
   CoreOptions,
   Evidence,
   Factory,
-  IntentSuppression,
   Observed,
   Run,
   SessionLedger,
@@ -290,40 +290,45 @@ export class Openfactories {
     return ancestor
   }
 
+  private storedLedgerDroppedRuns(stored: unknown, migrated: SessionLedger): boolean {
+    if (!isRecord(stored)) return true
+    const runsValue = Object.prototype.hasOwnProperty.call(stored, "runs") ? stored.runs : undefined
+    if (runsValue === undefined) return false
+    if (!isRecord(runsValue)) return true
+    const storedKeys = Object.keys(runsValue)
+    const migratedKeys = Object.keys(migrated.runs)
+    if (storedKeys.length !== migratedKeys.length) return true
+    return storedKeys.some((key) => !Object.prototype.hasOwnProperty.call(migrated.runs, key))
+  }
+
   private async ensureLedger(sessionID: string): Promise<SessionLedger> {
     const existing = this.ledgers.get(sessionID)
     if (existing) return existing
     let ledger: SessionLedger = createLedger(sessionID)
     try {
       const stored = await this.host.storage.get(`ledger/${sessionID}`)
-      if (isRecord(stored) && stored.sessionID === sessionID) {
-        ledger = {
-          sessionID,
-          order: Array.isArray(stored.order) ? (stored.order.filter((id) => typeof id === "string") as string[]) : [],
-          runs: isRecord(stored.runs) ? (stored.runs as Record<string, Run>) : {},
-          candidates: Array.isArray(stored.candidates) ? (stored.candidates as Candidate[]) : [],
-          promptKeys: Array.isArray(stored.promptKeys) ? (stored.promptKeys as string[]) : [],
-          intentSuppressions: Array.isArray(stored.intentSuppressions)
-            ? (stored.intentSuppressions as IntentSuppression[])
-            : undefined,
-          compactionPending: stored.compactionPending === true,
-          onceConsumed: isRecord(stored.onceConsumed)
-            ? (stored.onceConsumed as Record<string, string[]>)
-            : undefined,
-          lastTurnEndAt: typeof stored.lastTurnEndAt === "number" ? stored.lastTurnEndAt : undefined,
-          lastInterrupted: stored.lastInterrupted === true,
-          turn: typeof stored.turn === "number" ? stored.turn : 0,
-          lastInjection:
-            isRecord(stored.lastInjection) && typeof stored.lastInjection.tokens === "number"
-              ? (stored.lastInjection as SessionLedger["lastInjection"])
-              : undefined,
-        }
-        for (const run of Object.values(ledger.runs)) {
-          run.factory.engage ??= []
-          run.factory.state ??= []
+      if (stored !== undefined) {
+        const migrated = migrateLedger(stored, sessionID)
+        const invalid = !migrated || this.storedLedgerDroppedRuns(stored, migrated)
+        if (migrated && !invalid) {
+          ledger = migrated
+        } else {
+          const backupKey = `ledger/${sessionID}.corrupt`
+          this.host.log(
+            "warn",
+            `cannot restore ledger for ${sessionID}; stored ledger is invalid or unsupported, starting fresh and preserving it under ${backupKey}`,
+            { sessionID, backupKey },
+          )
+          try {
+            await this.host.storage.set(backupKey, stored)
+          } catch (error) {
+            this.host.log("warn", `cannot back up corrupt ledger for ${sessionID}`, { error: String(error) })
+          }
+          ledger = createLedger(sessionID)
         }
       }
     } catch (error) {
+      ledger = createLedger(sessionID)
       this.host.log("warn", `cannot restore ledger for ${sessionID}; using memory`, { error: String(error) })
     }
     this.ledgers.set(sessionID, ledger)
