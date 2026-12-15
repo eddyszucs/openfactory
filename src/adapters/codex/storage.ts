@@ -2,6 +2,11 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
+import {
+  decodeStorageSegment,
+  prepareStateDirectory,
+  storageKeySegments,
+} from "../hostkit/storage.js"
 
 type Storage = CoreHost["storage"]
 
@@ -12,11 +17,7 @@ function safeSegment(segment: string): string {
 }
 
 function keyToFile(root: string, key: string): string {
-  const rawSegments = key.split("/").filter(Boolean)
-  if (rawSegments.some((segment) => segment === "." || segment === "..")) {
-    throw new Error(`storage key contains a traversal segment: ${key}`)
-  }
-  const segments = rawSegments.map(safeSegment)
+  const segments = storageKeySegments(key).map(safeSegment)
   const file = path.join(root, ...segments) + ".json"
   if (!isInside(root, file)) throw new Error(`storage key escapes storage root: ${key}`)
   return file
@@ -27,13 +28,7 @@ function fileToKey(root: string, file: string): string {
   const withoutExtension = relative.endsWith(".json") ? relative.slice(0, -".json".length) : relative
   return withoutExtension
     .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment)
-      } catch {
-        return segment
-      }
-    })
+    .map(decodeStorageSegment)
     .join("/")
 }
 
@@ -56,25 +51,9 @@ async function listJsonFiles(root: string, directory = root, output: string[] = 
  * Create the state directory. When the user opts into a project-local store,
  * keep the generated files out of the repository's diff.
  */
-async function refuseSymlinkedStateDirectory(root: string): Promise<void> {
-  let stats
-  try {
-    stats = await fs.lstat(root)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
-    throw error
-  }
-  if (stats.isSymbolicLink()) throw new Error(`refusing symlinked state directory: ${root}`)
-}
-
 export async function ensureStateDirectory(root: string, projectDirectory?: string): Promise<void> {
-  await refuseSymlinkedStateDirectory(root)
-  await fs.mkdir(root, { recursive: true, mode: 0o700 })
-  await refuseSymlinkedStateDirectory(root)
-  if (process.platform !== "win32") await fs.chmod(root, 0o700).catch(() => undefined)
-  if (!projectDirectory || !isInside(projectDirectory, root)) return
-  const ignore = path.join(root, ".gitignore")
-  await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
+  const writeGitignore = Boolean(projectDirectory && isInside(projectDirectory, root))
+  await prepareStateDirectory(root, { writeGitignore })
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {
