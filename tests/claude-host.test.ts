@@ -208,6 +208,57 @@ describe("Claude host daemon", () => {
     expect(response.status).toBe(413)
   })
 
+  it("stops reading an oversized streaming body without waiting for the rest", async () => {
+    const { daemon } = await daemonFor()
+    const declaredLength = 10 * 1024 * 1024
+    const header =
+      "POST /event HTTP/1.1\r\n" +
+      "Host: 127.0.0.1\r\n" +
+      `Authorization: Bearer ${daemon.token}\r\n` +
+      "Content-Type: application/json\r\n" +
+      `Content-Length: ${declaredLength}\r\n` +
+      "Connection: close\r\n\r\n"
+    let socket: net.Socket | undefined
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const started = Date.now()
+      const response = await new Promise<{ data: string; closed: boolean; timedOut: boolean }>((resolve) => {
+        const s = net.connect(daemon.port, "127.0.0.1")
+        socket = s
+        let data = ""
+        let settled = false
+        const finish = (closed: boolean, timedOut: boolean): void => {
+          if (settled) return
+          settled = true
+          if (timer) clearTimeout(timer)
+          timer = undefined
+          s.destroy()
+          resolve({ data, closed, timedOut })
+        }
+        timer = setTimeout(() => finish(false, true), 2_000)
+        s.setEncoding("utf8")
+        s.on("connect", () => {
+          s.write(header)
+          s.write("x".repeat(MAX_BODY_BYTES + 1))
+          // Deliberately keep the stream open without sending the rest of the body.
+        })
+        s.on("data", (chunk: string) => {
+          data += chunk
+        })
+        s.on("end", () => finish(true, false))
+        s.on("close", () => finish(true, false))
+        s.on("error", () => finish(true, false))
+      })
+      const elapsed = Date.now() - started
+      expect(response.timedOut).toBe(false)
+      expect(elapsed).toBeLessThan(2_000)
+      expect(response.closed || response.data.includes(" 413 ")).toBe(true)
+    } finally {
+      if (timer) clearTimeout(timer)
+      socket?.destroy()
+    }
+  })
+
   it("validates an observed event before it reaches the core", async () => {
     const { daemon } = await daemonFor()
     const bad = await post(daemon, "/event", { kind: "prompt", sessionID: "s1", text: "hi", origin: "nobody" })
