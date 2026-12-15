@@ -1299,8 +1299,8 @@ export class Openfactories {
     return lines.join("\n")
   }
 
-  /** Remove in-memory state for a deleted or ended session. */
-  async forgetSession(sessionID: string): Promise<void> {
+  /** Release in-memory per-session state without touching the persisted ledger. */
+  releaseSession(sessionID: string): void {
     this.ledgers.delete(sessionID)
     this.evidence.delete(sessionID)
     this.children.delete(sessionID)
@@ -1309,6 +1309,11 @@ export class Openfactories {
     this.lastVcs.delete(sessionID)
     this.trace.drop(sessionID)
     if (this.mining?.sessionID === sessionID) this.mining = undefined
+  }
+
+  /** Remove in-memory state and the persisted ledger for a forgotten session. */
+  async forgetSession(sessionID: string): Promise<void> {
+    this.releaseSession(sessionID)
     try {
       await this.host.storage.remove(`ledger/${sessionID}`)
     } catch {

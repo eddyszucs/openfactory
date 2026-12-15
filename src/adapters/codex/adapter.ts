@@ -440,6 +440,7 @@ export class CodexAdapter {
         try {
           await this.core.flush()
         } finally {
+          this.core.releaseSession(sessionID)
           this.clearSession(sessionID)
         }
         return {}

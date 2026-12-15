@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { Openfactories } from "../src/core/openfactories.js"
 import {
   cleanup,
   explicitFactory,
@@ -538,6 +539,57 @@ describe("factory tools", () => {
       const result = await core.factoryStep({ step: 1, status: "done", note: "read" }, "s1")
       expect(result.isError).toBeUndefined()
       expect(core.getLedger("s1")?.runs.coding.steps["1"]?.status).toBe("done")
+    } finally {
+      await cleanup({ root })
+    }
+  })
+})
+
+describe("session release", () => {
+  it("releases in-memory state at session end while keeping the persisted ledger", async () => {
+    const { root, home, host, core } = await workspace()
+    try {
+      await writeGlobalFactory(
+        home,
+        "coding",
+        explicitFactory({
+          name: "Coding",
+          closing:
+            '  openfactories/closing:\n    - step: 3\n      id: tests-green\n      verify: { on: shell.result, command: "(?i)npm test", exit: 0 }\n    - step: 4\n      id: diff-shown\n      attest: true\n',
+        }),
+      )
+      await core.command("coding", "s1")
+      await core.handle({
+        kind: "result",
+        sessionID: "s1",
+        callID: "c1",
+        command: "npm test",
+        exit: 0,
+        output: "12 passed",
+      })
+      await core.factoryStep({ step: 4, status: "attested", note: "shown" }, "s1")
+      expect(core.getLedger("s1")).toBeDefined()
+      expect(core.trace.get("s1").length).toBeGreaterThan(0)
+      expect(host.storageMap.has("ledger/s1")).toBe(true)
+
+      core.releaseSession("s1")
+      expect(core.getLedger("s1")).toBeUndefined()
+      expect(core.summarize("s1")).toBe("No ledger.")
+      expect(core.trace.get("s1")).toEqual([])
+      expect(host.storageMap.has("ledger/s1")).toBe(true)
+
+      // If the evidence store was not released, the earlier shell result would
+      // still satisfy the verify closing step and this turn would close complete.
+      await core.turnEnd("s1")
+      expect(host.prompts).toHaveLength(1)
+      expect(host.prompts[0]!.text).toContain("tests-green")
+      expect(core.getLedger("s1")?.runs.coding.outcome).not.toBe("complete")
+
+      const restored = new Openfactories(host)
+      await restored.initialize()
+      const injection = await restored.contextInjection("s1")
+      expect(injection?.text).toContain('<factory id="coding"')
+      expect(injection?.activeFactoryIDs).toContain("coding")
     } finally {
       await cleanup({ root })
     }

@@ -147,6 +147,41 @@ describe("Claude host daemon", () => {
     expect(end.json.reminder).toContain("closing")
   })
 
+  it("releases in-memory session state at session end while keeping the persisted ledger", async () => {
+    const { daemon, root, home } = await daemonFor()
+    await post(daemon, "/command", { sessionID: "s1", args: "coding" })
+    const injection = await post(daemon, "/inject", {
+      sessionID: "s1",
+      projectDirectory: daemon.projectRoot,
+    })
+    expect(injection.json.injection.activeFactoryIDs).toContain("coding")
+    expect(daemon.core.getLedger("s1")).toBeDefined()
+    const ledgerFile = path.join(root, ".claude", "openfactories", "ledger", "s1.json")
+    await expect(fs.access(ledgerFile)).resolves.toBeUndefined()
+
+    const end = await post(daemon, "/session-end", { sessionID: "s1" })
+    expect(end.status).toBe(200)
+    expect(daemon.core.getLedger("s1")).toBeUndefined()
+    await expect(fs.access(ledgerFile)).resolves.toBeUndefined()
+
+    await daemon.close()
+    const restarted = await startHostDaemon({
+      root,
+      home,
+      token: "test-token",
+      port: 0,
+      version: "test",
+    })
+    cleanup.push(async () => restarted.close())
+    const restored = await post(restarted, "/inject", {
+      sessionID: "s1",
+      projectDirectory: restarted.projectRoot,
+    })
+    expect(restored.status).toBe(200)
+    expect(restored.json.injection.activeFactoryIDs).toContain("coding")
+    expect(restored.json.injection.text).toContain('<factory id="coding"')
+  })
+
   it("routes tool calls and rejects a child session", async () => {
     const { daemon } = await daemonFor()
     await post(daemon, "/command", { sessionID: "s1", args: "coding" })

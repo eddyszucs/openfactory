@@ -495,6 +495,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
             sendJson(res, 400, { ok: false, error: "sessionID is required" })
             return
           }
+          core.releaseSession(sessionID)
           sessions.delete(sessionID)
           pendingInput.delete(sessionID)
           sendJson(res, 200, { ok: true })
@@ -577,6 +578,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     const now = Date.now()
     for (const [sessionID, session] of sessions) {
       if (now - session.lastSeen <= staleMs) continue
+      core.releaseSession(sessionID)
       sessions.delete(sessionID)
       pendingInput.delete(sessionID)
       outbox.delete(sessionID)
