@@ -1,12 +1,13 @@
 import { promises as fs } from "node:fs"
-import { timingSafeEqual } from "node:crypto"
+import { createHash, timingSafeEqual } from "node:crypto"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
+import { canonicalKey, isInside } from "../../core/paths.js"
 import { gitStatus } from "../../core/shell/shell.js"
-import type { CoreHost } from "../../core/types.js"
+import { FACTORY_TOOLS, type CoreHost, type FactoryTool } from "../../core/types.js"
 import {
   MAX_BODY_BYTES,
   type CommandResponse,
@@ -18,9 +19,16 @@ import {
 import { createFileStorage, ensureStateDirectory } from "./storage.js"
 import { syncGeneratedSkills } from "./skills.js"
 import { parseObserved } from "./validate.js"
+import { PACKAGE_VERSION } from "../../version.js"
 
 const STARTED_AT = Date.now()
-export const HOST_VERSION = "0.1.0"
+export const HOST_VERSION = PACKAGE_VERSION
+
+// Only core tools are routed by the Claude host; Codex-local tools such as
+// factory_command are deliberately not accepted here.
+const FACTORY_TOOL_ROUTES: Record<string, FactoryTool> = Object.fromEntries(
+  FACTORY_TOOLS.map((tool) => [`/tool/${tool}`, tool]),
+)
 
 type Outbound = { kind: "prompt"; text: string; delivery: "steer" | "queue" } | { kind: "info"; text: string }
 
@@ -79,36 +87,80 @@ function builtinDir(): string {
   return fileURLToPath(new URL("../../../factories/", import.meta.url))
 }
 
-async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = []
-  let size = 0
-  let tooLarge = false
-  for await (const chunk of req) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-    size += buffer.length
-    if (size > MAX_BODY_BYTES) tooLarge = true
-    else chunks.push(buffer)
-  }
-  if (tooLarge) throw new BodyTooLarge()
-  if (chunks.length === 0) return {}
-  const text = Buffer.concat(chunks).toString("utf8")
-  if (text.trim() === "") return {}
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    throw new Error("body is not valid JSON")
-  }
-  if (!isRecord(parsed)) throw new Error("body must be a JSON object")
-  return parsed
+function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    let settled = false
+
+    const cleanup = (): void => {
+      req.off("data", onData)
+      req.off("end", onEnd)
+    }
+    const fail = (error: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      // Stop consuming the socket immediately; the caller responds then destroys it.
+      req.pause()
+      reject(error)
+    }
+    const onData = (chunk: Buffer | string): void => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buffer.length
+      if (size > MAX_BODY_BYTES) {
+        fail(new BodyTooLarge())
+        return
+      }
+      chunks.push(buffer)
+    }
+    const onEnd = (): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      const text = chunks.length === 0 ? "" : Buffer.concat(chunks).toString("utf8")
+      if (text.trim() === "") {
+        resolve({})
+        return
+      }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(text)
+      } catch {
+        reject(new Error("body is not valid JSON"))
+        return
+      }
+      if (!isRecord(parsed)) {
+        reject(new Error("body must be a JSON object"))
+        return
+      }
+      resolve(parsed)
+    }
+    const onError = (error: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+
+    req.on("data", onData)
+    req.on("end", onEnd)
+    req.on("error", onError)
+  })
 }
 
-function sendJson(res: http.ServerResponse, status: number, value: unknown): void {
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  value: unknown,
+  headers?: Record<string, string>,
+): void {
   const body = JSON.stringify(value)
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
+    ...headers,
   })
   res.end(body)
 }
@@ -149,8 +201,20 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   if (!token) throw new Error("a bearer token is required")
   const debug = options.debug === true
   const log = options.log ?? defaultLog(debug, options.logFile)
-  const stateRoot = path.join(root, ".claude", "openfactories")
+  const home = options.home ?? os.homedir()
+  const projectHash = createHash("sha256").update(canonicalKey(root), "utf8").digest("hex").slice(0, 16)
+  const pointerRoot = path.join(root, ".claude", "openfactories")
+  const stateRoot = path.join(home, ".config", "openfactories", "host", projectHash)
+  await ensureStateDirectory(pointerRoot)
   await ensureStateDirectory(stateRoot)
+  const legacyTrustPath = path.join(pointerRoot, "trust.json")
+  if (await fs.access(legacyTrustPath).then(() => true, () => false)) {
+    log(
+      "warn",
+      "legacy in-repo trust store is ignored; repository factories must be re-approved",
+      { path: legacyTrustPath, stateRoot },
+    )
+  }
 
   const outbox = new Map<string, Outbound[]>()
   const sessions = new Map<string, { directory: string; lastSeen: number }>()
@@ -178,7 +242,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
       canonical,
       directory: root,
     },
-    home: options.home ?? os.homedir(),
+    home,
     builtinFactoriesDir: options.builtinFactoriesDir ?? builtinDir(),
     now: () => Date.now(),
     log: (level, message, fields) => {
@@ -211,6 +275,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   }
 
   const core = new Openfactories(host, {
+    harnessName: "Claude Code",
     debug,
     ...(typeof options.maxBlockTokens === "number" ? { maxBlockTokens: options.maxBlockTokens } : {}),
     ...(typeof options.maxReminders === "number" ? { maxReminders: options.maxReminders } : {}),
@@ -228,17 +293,17 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   await core.initialize()
   await syncSkills()
 
-  const discoveryPath = options.discoveryPath ?? path.join(stateRoot, "daemon.json")
+  const discoveryPath = options.discoveryPath ?? path.join(pointerRoot, "daemon.json")
   let port = 0
 
   const track = (sessionID: string, directory?: string): void => {
     lastActivity = Date.now()
     const existing = sessions.get(sessionID)
+    const accepted = directory && isInside(root, directory) ? directory : undefined
     sessions.set(sessionID, {
-      directory: directory ?? existing?.directory ?? host.project.directory,
+      directory: accepted ?? existing?.directory ?? host.project.directory,
       lastSeen: Date.now(),
     })
-    if (directory) host.project.directory = directory
   }
 
   const server = http.createServer((req, res) => {
@@ -274,8 +339,17 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
       try {
         body = await readJson(req)
       } catch (error) {
-        const status = error instanceof BodyTooLarge ? 413 : 400
-        sendJson(res, status, { ok: false, error: String((error as Error).message ?? error) })
+        if (error instanceof BodyTooLarge) {
+          res.once("finish", () => req.destroy())
+          sendJson(
+            res,
+            413,
+            { ok: false, error: String((error as Error).message ?? error) },
+            { connection: "close" },
+          )
+          return
+        }
+        sendJson(res, 400, { ok: false, error: String((error as Error).message ?? error) })
         return
       }
 
@@ -307,7 +381,8 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           return
         }
 
-        if (route === "/tool/factory_step" || route === "/tool/factory_show" || route === "/tool/factory_brief") {
+        const factoryTool = FACTORY_TOOL_ROUTES[route]
+        if (factoryTool) {
           const sessionID = sessionField(body)
           if (!sessionID) {
             sendJson(res, 400, { ok: false, error: "sessionID is required" })
@@ -320,7 +395,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           track(sessionID, directory)
           const input = isRecord(body.input) ? body.input : {}
           const result =
-            route === "/tool/factory_step"
+            factoryTool === "factory_step"
               ? await core.factoryStep(
                   {
                     factory: typeof input.factory === "string" ? input.factory : undefined,
@@ -330,7 +405,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
                   },
                   sessionID,
                 )
-              : route === "/tool/factory_show"
+              : factoryTool === "factory_show"
                 ? await core.factoryShow(
                     { factory: typeof input.factory === "string" ? input.factory : undefined },
                     sessionID,
@@ -441,6 +516,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
             sendJson(res, 400, { ok: false, error: "sessionID is required" })
             return
           }
+          core.releaseSession(sessionID)
           sessions.delete(sessionID)
           pendingInput.delete(sessionID)
           sendJson(res, 200, { ok: true })
@@ -452,8 +528,22 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
         log("error", "host request failed", { route, error: String(error) })
         sendJson(res, 500, { ok: false, error: String((error as Error).message ?? error) })
       }
-    })()
+    })().catch((error) => {
+      log("error", "host request failed", { error: String(error) })
+      if (!res.headersSent) {
+        try {
+          sendJson(res, 500, { ok: false, error: String((error as Error)?.message ?? error) })
+        } catch {
+          res.end()
+        }
+      } else {
+        res.end()
+      }
+    })
   })
+
+  server.requestTimeout = 30_000
+  server.headersTimeout = 15_000
 
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => {
@@ -491,7 +581,12 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     if (closed) return
     closed = true
     clearInterval(idleTimer)
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      // A keep-alive socket can delay close indefinitely.
+      const timer = setTimeout(resolve, 2_000)
+      timer.unref?.()
+    })
     try {
       const text = await fs.readFile(discoveryPath, "utf8")
       const existing = JSON.parse(text) as { token?: unknown }
@@ -504,6 +599,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     const now = Date.now()
     for (const [sessionID, session] of sessions) {
       if (now - session.lastSeen <= staleMs) continue
+      core.releaseSession(sessionID)
       sessions.delete(sessionID)
       pendingInput.delete(sessionID)
       outbox.delete(sessionID)

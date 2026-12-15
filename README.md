@@ -65,8 +65,10 @@ claude --plugin-dir ./plugin
 
 For a persistent install, add `plugin/` to a plugin marketplace or install it from a local path with the `claude plugin`
 commands. The hooks module is a thin client: the first Claude Code session in a project starts a detached Node host
-process, which owns the core and persists ledgers and trust under `<project>/.claude/openfactories/`. The daemon listens
-on `127.0.0.1` with a per-process bearer token, is reused by later sessions through its discovery file, and shuts down
+process, which owns the core and persists ledgers and trust under `~/.config/openfactories/host/<project-hash>/`
+(outside the repository). Only the discovery pointer stays under `<project>/.claude/openfactories/daemon.json`. Legacy
+in-repo trust stores are ignored, so existing repository factories need one re-approval. The daemon listens on
+`127.0.0.1` with a per-process bearer token, is reused by later sessions through its discovery pointer, and shuts down
 after 30 minutes idle.
 
 Claude Code gets the same `/factory` command, the three factory tools, prompt intent and state triggers, prompt-section
@@ -337,6 +339,12 @@ in a pull request.
 - **Unknown frontmatter keys.** Openfactories keeps its fields under `metadata` and ignores unknown keys, but whether
   every harness tolerates them is unverified.
 
+## Documentation
+
+The public contract and design documents live in [`documents/`](./documents/README.md):
+[`specsheet.md`](./documents/specsheet.md), [`architecture.md`](./documents/architecture.md),
+[`acceptance.md`](./documents/acceptance.md), the adapter plans and the OF-31 baseline.
+
 ## Development and verification
 
 ```bash
@@ -348,7 +356,7 @@ npm run check:factories   # lint and replay the shipped library
 npm run test:baseline     # live OF-31 A/B; set OPENFACTORIES_MODEL_PRIMARY/SECONDARY
 ```
 
-- `npm run typecheck`, `npm test` (108 tests), and `npm run build` pass.
+- `npm run typecheck`, `npm test` (all suites), and `npm run build` pass.
 - Live acceptance and baseline harnesses are in `tests/live/`. They require a running OpenCode desktop service, make
   real model calls, and are not part of `npm test`.
 - The core in `src/core` imports nothing from OpenCode. Adapters own every host call; core tests run without

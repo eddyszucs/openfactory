@@ -12,9 +12,20 @@
  * a prompt section.
  */
 
+import type { Observed } from "../../core/types.js"
+
 type ModApi = any
 type ModEvent = any
 type ModNext = any
+
+/**
+ * Type-check an `Observed` event body against the core union without adding a
+ * runtime import. The type-only import and this parameter are erased from the
+ * built hooks module.
+ */
+function observed(event: Observed): Observed {
+  return event
+}
 
 export type Transport = (path: string, body: Record<string, unknown>) => Promise<any>
 
@@ -44,6 +55,42 @@ interface On {
   (event: string, matcher: Record<string, unknown>, hook: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
 }
 
+type Hook = ($: ModApi, event: ModEvent, next: ModNext) => any
+
+/**
+ * Wrap a hook body in its fail-open fallback. Keeping the try/catch inside the
+ * registered hook means it runs without relying on the host's `.catch` contract.
+ */
+function failOpen(body: Hook, fallback: Hook = ($, event, next) => next(event)): Hook {
+  return async ($: ModApi, event: ModEvent, next: ModNext) => {
+    try {
+      return await body($, event, next)
+    } catch {
+      return await fallback($, event, next)
+    }
+  }
+}
+
+/**
+ * Like failOpen, but never invokes next twice: if the body already called next
+ * and that call threw, propagate the failure instead of replaying next(event).
+ */
+function failOpenOnce(body: Hook): Hook {
+  return async ($: ModApi, event: ModEvent, next: ModNext) => {
+    let called = false
+    const guardedNext = (input: ModEvent) => {
+      called = true
+      return next(input)
+    }
+    try {
+      return await body($, event, guardedNext)
+    } catch (error) {
+      if (called) throw error
+      return await next(event)
+    }
+  }
+}
+
 interface Connection {
   port: number
   token: string
@@ -68,6 +115,7 @@ interface DiscoveryFile {
 export interface AdapterState {
   options: ClaudeModOptions
   connections: Map<string, Promise<Connection>>
+  failedUntil: Map<string, number>
   injections: Map<string, InjectionState>
   roots: Map<string, string>
   directories: Map<string, string>
@@ -86,11 +134,13 @@ const TOOL_DESCRIPTION =
   "Only meaningful while an Openfactories playbook block is active in this conversation. "
 
 const REMINDER_REFUSED = /(stopped and nobody has sent input since|was removed from the queue before it ran)/i
+const LAUNCH_FAILURE_COOLDOWN_MS = 30_000
 
 function stateFor(options: ClaudeModOptions): AdapterState {
   return {
     options,
     connections: new Map(),
+    failedUntil: new Map(),
     injections: new Map(),
     roots: new Map(),
     directories: new Map(),
@@ -135,15 +185,15 @@ async function debugFor($: ModApi, options: ClaudeModOptions): Promise<boolean> 
   }
 }
 
-function daemonArguments(root: string, script: string, token: string, options: ClaudeModOptions, debug: boolean): string[] {
+const TOKEN_ENV = "OPENFACTORIES_DAEMON_TOKEN"
+
+function daemonArguments(root: string, script: string, options: ClaudeModOptions, debug: boolean): string[] {
   const argv = [
     "node",
     script,
     "--detach",
     "--port",
     "0",
-    "--token",
-    token,
     "--project",
     root,
     "--discovery",
@@ -297,9 +347,13 @@ async function launchDaemon($: ModApi, root: string, options: ClaudeModOptions):
   const script = daemonScript(environment.CLAUDE_PLUGIN_ROOT)
   const token = randomHex(32)
   const debug = await debugFor($, options)
-  const argv = daemonArguments(root, script, token, options, debug)
+  const argv = daemonArguments(root, script, options, debug)
 
-  const result = await $.process.run(argv, { cwd: root, timeoutMs: 20_000 }).catch((error: unknown) => ({
+  const result = await $.process.run(argv, {
+    cwd: root,
+    timeoutMs: 20_000,
+    env: { [TOKEN_ENV]: token },
+  }).catch((error: unknown) => ({
     exitCode: 1,
     stdout: "",
     stderr: String((error as Error)?.message ?? error),
@@ -340,10 +394,23 @@ async function ensureConnection(
   const key = normalizeRoot(root)
   const existing = state.connections.get(key)
   if (existing) return existing
-  const pending = launchDaemon($, root, options).catch((error) => {
-    state.connections.delete(key)
-    throw error
-  })
+  const now = options.now?.() ?? Date.now()
+  const failedUntil = state.failedUntil.get(key)
+  if (failedUntil !== undefined) {
+    if (now < failedUntil) throw new Error("Openfactories host did not start")
+    state.failedUntil.delete(key)
+  }
+  const pending = launchDaemon($, root, options).then(
+    (connection) => {
+      state.failedUntil.delete(key)
+      return connection
+    },
+    (error) => {
+      state.connections.delete(key)
+      state.failedUntil.set(key, (options.now?.() ?? Date.now()) + LAUNCH_FAILURE_COOLDOWN_MS)
+      throw error
+    },
+  )
   state.connections.set(key, pending)
   return pending
 }
@@ -615,7 +682,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
 
   // Own tools answer in place, so the general tool observer below never counts
   // their calls as evidence for the playbook they report on.
-  on("tool.call", { tool: "mcp__openfactories__factory_step" }, async ($: ModApi, event: ModEvent) => {
+  on("tool.call", { tool: "mcp__openfactories__factory_step" }, failOpen(async ($: ModApi, event: ModEvent) => {
     const rawSessionID = await sessionIDOf($)
     if (typeof event.agentId === "string") {
       return {
@@ -645,12 +712,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (next.called) return next(event)
+  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
+    if (next?.called) return next(event)
     return { deny: "Openfactories failed, so the factory step was not recorded." }
-  })
+  }))
 
-  on("tool.call", { tool: "mcp__openfactories__factory_show" }, async ($: ModApi, event: ModEvent) => {
+  on("tool.call", { tool: "mcp__openfactories__factory_show" }, failOpen(async ($: ModApi, event: ModEvent) => {
     const sessionID = await sessionIDOf($)
     if (typeof event.agentId === "string") {
       return { deny: "factory_show is not available in a subagent. Ask the parent for the playbook." }
@@ -668,12 +735,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (next.called) return next(event)
+  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
+    if (next?.called) return next(event)
     return { deny: "Openfactories failed, so the full playbook could not be returned." }
-  })
+  }))
 
-  on("tool.call", { tool: "mcp__openfactories__factory_brief" }, async ($: ModApi, event: ModEvent) => {
+  on("tool.call", { tool: "mcp__openfactories__factory_brief" }, failOpen(async ($: ModApi, event: ModEvent) => {
     const sessionID = await sessionIDOf($)
     if (typeof event.agentId === "string") {
       return { deny: "factory_brief is for the parent. Use the brief it gave you." }
@@ -690,12 +757,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     } catch (error) {
       return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
     }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (next.called) return next(event)
+  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
+    if (next?.called) return next(event)
     return { deny: "Openfactories failed, so the delegation brief could not be returned." }
-  })
+  }))
 
-  on("tool.call", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("tool.call", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const tool = String(event.tool ?? "")
     if (tool === TOOL_STEP || tool === TOOL_SHOW || tool === TOOL_BRIEF) return next(event)
 
@@ -712,7 +779,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "tool",
           sessionID,
           callID,
@@ -720,12 +787,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
           phase: "before",
           paths,
           input,
-        },
+        }),
         $,
         state,
       )
       if (isShell && command) {
-        await callHost("/event", { kind: "shell", sessionID, callID, command, cwd }, $, state)
+        await callHost("/event", observed({ kind: "shell", sessionID, callID, command, cwd }), $, state)
       }
     } catch {
       // Evidence is best effort; the tool must still run.
@@ -738,7 +805,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          {
+          observed({
             kind: "tool",
             sessionID,
             callID,
@@ -747,14 +814,16 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
             status: "error",
             paths,
             output: String((error as Error)?.message ?? error),
-          },
+          }),
           $,
           state,
         )
       } catch {
         // Keep the original failure.
       }
-      throw error
+      // The tool already ran and failed; do not rethrow into the registration
+      // fallback, which would call next(event) a second time.
+      return { deny: `Tool call failed: ${String((error as Error)?.message ?? error)}` }
     }
 
     const status = resultStatus(result)
@@ -762,7 +831,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "tool",
           sessionID,
           callID,
@@ -772,14 +841,14 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
           paths,
           output,
           metadata: limitedMetadata(result?.result),
-        },
+        }),
         $,
         state,
       )
       if (isShell && command) {
         await callHost(
           "/event",
-          { kind: "result", sessionID, callID, command, exit: resultExit(result, status), output },
+          observed({ kind: "result", sessionID, callID, command, exit: resultExit(result, status), output }),
           $,
           state,
         )
@@ -790,34 +859,40 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       // A lost evidence event must not change the tool result.
     }
     return result
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("tool.check", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("tool.check", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     let decision: any
     try {
       decision = await next(event)
-    } catch {
-      return next(event)
+    } catch (error) {
+      return {
+        decision: "deny",
+        reason: `Openfactories could not check this tool call: ${String((error as Error)?.message ?? error)}`,
+      }
     }
     if (decision && typeof decision === "object" && decision.decision === "ask") {
       const sessionID = await sessionIDOf($)
       await setPendingInput($, state, sessionID, true)
     }
     return decision
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }, async () => ({
+    decision: "deny",
+    reason: "Openfactories could not check this tool call.",
+  })))
 
-  on("prompt.submit", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("prompt.submit", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
     const origin = event?.origin && typeof event.origin === "object" && event.origin.kind === "plugin" ? "plugin" : "user"
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "prompt",
           sessionID,
           text: String(event.text ?? ""),
           origin,
-        },
+        }),
         $,
         state,
       )
@@ -830,9 +905,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       return next({ ...event, context: [...(Array.isArray(event.context) ? event.context : []), note] })
     }
     return next(event)
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("prompt.context", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("prompt.context", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (options.promptContextFallback !== true || options.perRequestInjection === true) return next(event)
     const sessionID = await sessionIDOf($)
     if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
@@ -843,9 +918,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       ? event.blocks.filter((block: any) => block?.name !== "openfactories")
       : []
     return next({ ...event, blocks: [...blocks, { name: "openfactories", text: record.text }] })
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("http.fetch", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("http.fetch", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (options.perRequestInjection !== true) return next(event)
     if (!next?.origin || next.origin.plugin !== "engine") return next(event)
     const sessionID = await sessionIDOf($)
@@ -876,9 +951,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
         compress: undefined,
       },
     })
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("prompt.compose", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("prompt.compose", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (options.perRequestInjection === true) return next(event)
     const result = await next(event)
     const sessionID = await sessionIDOf($)
@@ -895,9 +970,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
         { id: SECTION_ID, text: record.text, scope: "session" },
       ],
     }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("prompt.section", { name: "openfactories:playbook" }, async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("prompt.section", { name: "openfactories:playbook" }, failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (options.perRequestInjection === true) return next(event)
     const sessionID = await sessionIDOf($)
     if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
@@ -906,9 +981,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     const breakCache = record.breakCache
     if (breakCache) state.injections.set(sessionID, { ...record, breakCache: false })
     return breakCache ? { text: record.text, breakPromptCache: true } : { text: record.text }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("tool.offer", { tool: /^mcp__openfactories__factory_/ }, async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("tool.offer", { tool: /^mcp__openfactories__factory_/ }, failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (typeof event?.agentId === "string") return { isOffered: false }
     if (event?.for !== "list") return next(event)
     const sessionID = await sessionIDOf($)
@@ -921,21 +996,21 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       return { isOffered: desired, breakPromptCache: true }
     }
     return { isOffered: desired }
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("agent.spawn", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("agent.spawn", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     if (event?.resume) return next(event)
     const sessionID = await sessionIDOf($)
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "factory",
           sessionID,
           factoryID: String(event.subagentType ?? event.agent ?? "agent"),
           action: "spawn",
           detail: truncate(String(event.description ?? event.prompt ?? ""), 4_000),
-        },
+        }),
         $,
         state,
       )
@@ -943,9 +1018,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       // The spawn itself is unaffected.
     }
     return next(event)
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("turn.start", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("turn.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const rawSessionID = await sessionIDOf($)
     const sessionID = childSessionID(rawSessionID, event.agentId)
     if (typeof event.agentId === "string") {
@@ -954,14 +1029,14 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       markDirty(state, rawSessionID)
     }
     try {
-      await callHost("/event", { kind: "turn", sessionID, phase: "start" }, $, state)
+      await callHost("/event", observed({ kind: "turn", sessionID, phase: "start" }), $, state)
     } catch {
       // The turn continues without the core's counter.
     }
     return next(event)
-  })
+  }))
 
-  on("turn.complete", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("turn.complete", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const rawSessionID = await sessionIDOf($)
     if (typeof event.agentId === "string") {
       const remaining = Math.max(0, (state.childTurns.get(rawSessionID) ?? 1) - 1)
@@ -971,12 +1046,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          {
+          observed({
             kind: "turn",
             sessionID,
             phase: "end",
             ...(event.isAborted === true || event.reason === "aborted" ? { outcome: "interrupted" } : {}),
-          },
+          }),
           $,
           state,
         )
@@ -990,7 +1065,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          { kind: "turn", sessionID: rawSessionID, phase: "end", outcome: "interrupted" },
+          observed({ kind: "turn", sessionID: rawSessionID, phase: "end", outcome: "interrupted" }),
           $,
           state,
         )
@@ -1001,7 +1076,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     }
 
     try {
-      await callHost("/event", { kind: "turn", sessionID: rawSessionID, phase: "end" }, $, state)
+      await callHost("/event", observed({ kind: "turn", sessionID: rawSessionID, phase: "end" }), $, state)
     } catch {
       // The stop check below is the important call.
     }
@@ -1021,9 +1096,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     if (reminder) void submitReminder($, state, rawSessionID, reminder)
     if (infos.length > 0) return { text: infos.join("\n") }
     return rendered
-  })
+  }))
 
-  on("session.start", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("session.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
     try {
       await callHost("/session-start", { sessionID, projectDirectory: String(event.cwd ?? "") }, $, state)
@@ -1108,9 +1183,9 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     }
     invalidate($, "tool.offer")
     return next(event)
-  })
+  }))
 
-  on("command.run", { command: "factory" }, async ($: ModApi, event: ModEvent) => {
+  on("command.run", { command: "factory" }, failOpen(async ($: ModApi, event: ModEvent) => {
     const sessionID = await sessionIDOf($)
     try {
       const args = String(event.args ?? "").trim()
@@ -1150,19 +1225,19 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     } catch (error) {
       return { text: `Openfactories command failed: ${String((error as Error)?.message ?? error)}` }
     }
-  }).catch(async () => ({ text: "Openfactories command failed." }))
+  }, async () => ({ text: "Openfactories command failed." })))
 
-  on("session.compact", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("session.compact", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     await compactSession($, state)
     return next(event)
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("classic.PreCompact", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("classic.PreCompact", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
     await compactSession($, state)
     return next(event)
-  }).catch(async ($: ModApi, event: ModEvent, next: ModNext) => next(event))
+  }))
 
-  on("session.end", async ($: ModApi, event: ModEvent, next: ModNext) => {
+  on("session.end", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
     const sessionID = await sessionIDOf($)
     state.childTurns.delete(sessionID)
     state.injections.delete(sessionID)
@@ -1174,5 +1249,5 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       // Nothing to clean up if the host is already gone.
     }
     return next(event)
-  })
+  }))
 }

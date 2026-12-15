@@ -2,16 +2,25 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
+import {
+  decodeStorageSegment,
+  prepareStateDirectory,
+  storageKeySegments,
+} from "../hostkit/storage.js"
 
 type Storage = CoreHost["storage"]
+
+const WRITE_WARNING_COOLDOWN_MS = 5 * 60_000
 
 function safeSegment(segment: string): string {
   return encodeURIComponent(segment).replaceAll("%2F", "_").replaceAll("%5C", "_")
 }
 
 function keyToFile(root: string, key: string): string {
-  const segments = key.split("/").filter(Boolean).map(safeSegment)
-  return path.join(root, ...segments) + ".json"
+  const segments = storageKeySegments(key).map(safeSegment)
+  const file = path.join(root, ...segments) + ".json"
+  if (!isInside(root, file)) throw new Error(`storage key escapes storage root: ${key}`)
+  return file
 }
 
 function fileToKey(root: string, file: string): string {
@@ -19,13 +28,7 @@ function fileToKey(root: string, file: string): string {
   const withoutExtension = relative.endsWith(".json") ? relative.slice(0, -".json".length) : relative
   return withoutExtension
     .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment)
-      } catch {
-        return segment
-      }
-    })
+    .map(decodeStorageSegment)
     .join("/")
 }
 
@@ -49,19 +52,13 @@ async function listJsonFiles(root: string, directory = root, output: string[] = 
  * keep the generated files out of the repository's diff.
  */
 export async function ensureStateDirectory(root: string, projectDirectory?: string): Promise<void> {
-  await fs.mkdir(root, { recursive: true, mode: 0o700 })
-  if (!projectDirectory || !isInside(projectDirectory, root)) return
-  const ignore = path.join(root, ".gitignore")
-  try {
-    await fs.access(ignore)
-  } catch {
-    await fs.writeFile(ignore, "*\n", "utf8").catch(() => undefined)
-  }
+  const writeGitignore = Boolean(projectDirectory && isInside(projectDirectory, root))
+  await prepareStateDirectory(root, { writeGitignore })
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+  const temporary = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   await fs.writeFile(temporary, text, { encoding: "utf8", mode: 0o600 })
   try {
     await fs.rename(temporary, file)
@@ -74,14 +71,15 @@ async function writeAtomic(file: string, text: string): Promise<void> {
 /**
  * File-backed JSON storage with an in-memory mirror. The mirror is
  * authoritative for this process, which keeps the core working in a read-only
- * sandbox: a failed write warns once and the ledger lives until the daemon
- * exits (OF-15).
+ * sandbox: failed writes warn at most once per cooldown with a failure count,
+ * and the ledger lives until the daemon exits (OF-15).
  */
 export class FileStorage implements Storage {
   readonly root: string
   private readonly cache = new Map<string, unknown>()
   private readonly loaded = new Set<string>()
-  private wroteWarning = false
+  private writeFailures = 0
+  private lastWriteWarningAt = Number.NEGATIVE_INFINITY
   private readonly onWarning?: (message: string, fields?: unknown) => void
 
   constructor(root: string, onWarning?: (message: string, fields?: unknown) => void) {
@@ -90,11 +88,12 @@ export class FileStorage implements Storage {
   }
 
   async get(key: string): Promise<unknown | undefined> {
+    const file = keyToFile(this.root, key)
     if (this.cache.has(key)) return this.cache.get(key)
     if (this.loaded.has(key)) return undefined
     this.loaded.add(key)
     try {
-      const text = await fs.readFile(keyToFile(this.root, key), "utf8")
+      const text = await fs.readFile(file, "utf8")
       const value: unknown = JSON.parse(text)
       this.cache.set(key, value)
       return value
@@ -104,21 +103,21 @@ export class FileStorage implements Storage {
   }
 
   async set(key: string, value: unknown): Promise<void> {
+    const file = keyToFile(this.root, key)
     this.cache.set(key, value)
     this.loaded.add(key)
     try {
-      await writeAtomic(keyToFile(this.root, key), JSON.stringify(value))
+      await writeAtomic(file, JSON.stringify(value))
     } catch (error) {
-      this.warnOnce(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, {
-        error: String(error),
-      })
+      this.warnWriteFailure(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, error)
     }
   }
 
   async remove(key: string): Promise<void> {
+    const file = keyToFile(this.root, key)
     this.cache.delete(key)
     this.loaded.add(key)
-    await fs.unlink(keyToFile(this.root, key)).catch(() => undefined)
+    await fs.unlink(file).catch(() => undefined)
   }
 
   async scan(options: { prefix: string; limit?: number; after?: string }): Promise<{
@@ -141,9 +140,15 @@ export class FileStorage implements Storage {
     return { entries, next }
   }
 
-  private warnOnce(message: string, fields?: unknown): void {
-    if (this.wroteWarning) return
-    this.wroteWarning = true
-    this.onWarning?.(message, fields)
+  private warnWriteFailure(message: string, error: unknown): void {
+    this.writeFailures += 1
+    const now = Date.now()
+    if (this.writeFailures > 1 && now - this.lastWriteWarningAt < WRITE_WARNING_COOLDOWN_MS) return
+    this.lastWriteWarningAt = now
+    const failures = this.writeFailures
+    this.onWarning?.(`${message} (${failures} failure${failures === 1 ? "" : "s"})`, {
+      error: String(error),
+      failures,
+    })
   }
 }

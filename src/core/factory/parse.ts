@@ -1,8 +1,8 @@
 import { parse as parseYaml } from "yaml"
-import { contentHash } from "../hash.js"
+import { contentHash, fullContentHash } from "../hash.js"
 import { isMachineAbsolutePath } from "../paths.js"
-import { compilePattern } from "../regex.js"
-import { estimateTokens } from "../text.js"
+import { compilePattern, MAX_PATTERN_LENGTH } from "../regex.js"
+import { estimateTokens, sanitizeTerminal } from "../text.js"
 import { redactSecrets } from "../redact.js"
 import type {
   ClosingStep,
@@ -18,11 +18,13 @@ import type {
   StepInfo,
   FactorySource,
 } from "../types.js"
-import { STAGES } from "../types.js"
+import { PREDICATE_KINDS, STAGES } from "../types.js"
 
 export interface ParseContext {
   config?: RepoConfig
   knownSkillIDs?: readonly string[]
+  /** Harness name used in lint text. Default `"opencode"`. */
+  harnessName?: string
 }
 
 export interface ParsedFile {
@@ -96,6 +98,7 @@ export function parseBodySections(body: string): {
 }
 
 const STAGE_SET = new Set<string>(STAGES)
+const PREDICATE_KIND_SET = new Set<string>(PREDICATE_KINDS)
 const ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 function asString(value: unknown): string | undefined {
@@ -128,12 +131,25 @@ function parsePathSpec(value: unknown): Predicate["path"] | undefined {
   return { include, exclude }
 }
 
-function parseRequirement(value: unknown): Requirement | undefined {
+function parseRequirement(
+  value: unknown,
+  where: string,
+  findings: LintFinding[],
+): Requirement | undefined {
   if (!isRecord(value) || !isRecord(value.vcs)) return undefined
   const vcs = value.vcs
   const requirement: Requirement = { vcs: {} }
   if (typeof vcs.dirty === "boolean") requirement.vcs!.dirty = vcs.dirty
-  if (typeof vcs.branch === "string") requirement.vcs!.branch = vcs.branch
+  if (typeof vcs.branch === "string") {
+    requirement.vcs!.branch = vcs.branch
+    if (vcs.branch.length > MAX_PATTERN_LENGTH) {
+      findings.push({
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.vcs.branch is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
+      })
+    }
+  }
   return requirement
 }
 
@@ -147,11 +163,11 @@ export function parsePredicate(
     return undefined
   }
   const on = asString(value.on)
-  if (!on || !["tool", "shell", "shell.result", "vcs"].includes(on)) {
+  if (!on || !PREDICATE_KIND_SET.has(on)) {
     findings.push({
       level: "error",
       rule: "trigger-on",
-      message: `${where}.on must be one of tool, shell, shell.result, vcs`,
+      message: `${where}.on must be one of ${PREDICATE_KINDS.join(", ")}`,
     })
     return undefined
   }
@@ -188,13 +204,21 @@ export function parsePredicate(
       findings.push({ level: "error", rule: "trigger-pattern", message: `${where}.${key} must be a string` })
       continue
     }
-    const compiled = compilePattern(pattern)
-    if ("error" in compiled) {
+    if (pattern.length > MAX_PATTERN_LENGTH) {
       findings.push({
-        level: "error",
-        rule: "trigger-pattern",
-        message: `${where}.${key} is not a valid regular expression: ${compiled.error}`,
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.${key} is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
       })
+    } else {
+      const compiled = compilePattern(pattern)
+      if ("error" in compiled) {
+        findings.push({
+          level: "error",
+          rule: "trigger-pattern",
+          message: `${where}.${key} is not a valid regular expression: ${compiled.error}`,
+        })
+      }
     }
     predicate[key] = pattern
   }
@@ -231,7 +255,7 @@ export function parsePredicate(
     } else {
       const requirements: Requirement[] = []
       for (const [index, entry] of value.require.entries()) {
-        const requirement = parseRequirement(entry)
+        const requirement = parseRequirement(entry, `${where}.require[${index}]`, findings)
         if (!requirement) {
           findings.push({
             level: "error",
@@ -274,6 +298,13 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
     const regex = asString(value.regex)
     if (!regex) {
       findings.push({ level: "error", rule: "intent-regex", message: `${where}.regex must be a string` })
+    } else if (regex.length > MAX_PATTERN_LENGTH) {
+      findings.push({
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.regex is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
+      })
+      rule.regex = regex
     } else {
       const compiled = compilePattern(regex)
       if ("error" in compiled) {
@@ -291,6 +322,14 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
       findings.push({ level: "error", rule: "intent-exclude", message: `${where}.exclude must be a string array` })
     } else {
       for (const pattern of exclude) {
+        if (pattern.length > MAX_PATTERN_LENGTH) {
+          findings.push({
+            level: "warning",
+            rule: "pattern-length",
+            message: `${where}.exclude contains a pattern longer than ${MAX_PATTERN_LENGTH} characters that will not be compiled`,
+          })
+          continue
+        }
         const compiled = compilePattern(pattern)
         if ("error" in compiled) {
           findings.push({
@@ -456,8 +495,21 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   }
 
   const metadata = metadataOf(frontmatter)
+  const knownMetadataKeys = new Set([
+    "scope",
+    "stage",
+    "triggers",
+    "engage",
+    "requires",
+    "closing",
+    "budget",
+  ])
   for (const key of Object.keys(metadata)) {
-    if (key.startsWith("openfactories/") || key === "opencode/autoinvoke") continue
+    // `opencode/autoinvoke` is the documented legacy alias for current metadata.
+    if (key === "opencode/autoinvoke") continue
+    if (key.startsWith("openfactories/")) {
+      if (knownMetadataKeys.has(key.slice("openfactories/".length))) continue
+    }
     findings.push({
       level: "warning",
       rule: "metadata-unknown",
@@ -465,6 +517,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     })
   }
 
+  // `opencode/autoinvoke` is the documented legacy alias for current metadata.
   const autoinvokeRaw = metadata["opencode/autoinvoke"]
   let autoinvoke = false
   if (autoinvokeRaw !== undefined && autoinvokeRaw !== null) {
@@ -567,11 +620,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     const looksCI = state.some((predicate) => predicate.command && /(^|[^a-z])(ci|gh\s+(run|pr)|pipeline)([^a-z]|$)/i.test(predicate.command))
     const configuredCI = input.context?.config?.commands?.ci
     if (looksCI && !configuredCI) {
+      const harnessName = input.context?.harnessName ?? "opencode"
       findings.push({
         level: "warning",
         rule: "ci-trigger",
-        message:
-          "this factory is CI-shaped but the repo config has no commands.ci pattern; opencode has no CI event, so only a matching shell result or an explicit load can fire it",
+        message: `this factory is CI-shaped but the repo config has no commands.ci pattern; ${harnessName} has no CI event, so only a matching shell result or an explicit load can fire it`,
       })
     }
   }
@@ -684,6 +737,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   }
 
   const valid = !findings.some((finding) => finding.level === "error")
+  const lint = findings.map((finding) => ({ ...finding, message: sanitizeTerminal(finding.message) }))
 
   return {
     id: input.id,
@@ -694,6 +748,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     body: bodyText,
     fileText: input.fileText,
     hash: contentHash(input.fileText),
+    fullHash: fullContentHash(input.fileText),
     autoinvoke,
     scope,
     stage,
@@ -704,7 +759,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     requires,
     budget,
     steps,
-    lint: findings,
+    lint,
     valid,
     trusted: input.layer !== "repo",
     usable: valid && input.layer !== "repo",

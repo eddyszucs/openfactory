@@ -59,11 +59,13 @@ export class TestHost implements CoreHost {
       const keys = [...this.storageMap.keys()].filter((key) => key.startsWith(prefix)).sort()
       const start = after ? keys.findIndex((key) => key > after) : 0
       const index = start === -1 ? keys.length : start
-      const slice = keys.slice(index, index + (limit ?? 100))
-      const nextIndex = index + (limit ?? 100)
+      const pageLimit = limit ?? 100
+      const slice = keys.slice(index, index + pageLimit)
+      // `next` is the last key in this page: the next call asks for keys after it.
+      const next = index + pageLimit < keys.length ? slice[slice.length - 1] : undefined
       return {
         entries: slice.map((key) => ({ key, value: this.storageMap.get(key) })),
-        next: nextIndex < keys.length ? keys[nextIndex] : undefined,
+        next,
       }
     },
   }

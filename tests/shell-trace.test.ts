@@ -2,7 +2,13 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { buildCommandLine, runCommand, safeEnvironment } from "../src/core/shell/shell.js"
+import {
+  buildCommandLine,
+  runCommand,
+  runCommandArgs,
+  safeEnvironment,
+  shellQuote,
+} from "../src/core/shell/shell.js"
 import { redact, redactSecrets } from "../src/core/redact.js"
 import { TraceStore } from "../src/core/trace/trace.js"
 
@@ -37,6 +43,57 @@ describe("shell module", () => {
     expect(env.GITHUB_TOKEN).toBeUndefined()
     expect(env.AWS_SECRET_ACCESS_KEY).toBeUndefined()
     expect(env.RANDOM_VALUE).toBeUndefined()
+  })
+
+  it("settles with exit 124 when a command outlives the timeout", async () => {
+    const quote =
+      process.platform === "win32"
+        ? `"${process.execPath.replaceAll('"', '""')}"`
+        : `'${process.execPath.replaceAll("'", `'\\''`)}'`
+    const script =
+      process.platform === "win32"
+        ? '"setTimeout(function(){}, 15000)"'
+        : "'setTimeout(function(){}, 15000)'"
+    const command = `${quote} -e ${script}`
+    const started = Date.now()
+    const result = await runCommand(command, { timeoutMs: 400 })
+    expect(result.timedOut).toBe(true)
+    expect(result.exit).toBe(124)
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(result.output).toBe(`${result.stdout}${result.stderr}`)
+  }, 5_000)
+
+  it("passes argv literally without invoking a shell", async () => {
+    const argument = 'a "b" & | < > $x'
+    const result = await runCommandArgs(
+      process.execPath,
+      ["-e", "process.stdout.write(process.argv[1])", argument],
+      { timeoutMs: 10_000 },
+    )
+    expect(result.exit).toBe(0)
+    expect(result.stdout).toBe(argument)
+    expect(result.timedOut).toBe(false)
+  }, 15_000)
+
+  it("settles an argv command with exit 124 when it outlives the timeout", async () => {
+    const started = Date.now()
+    const result = await runCommandArgs(
+      process.execPath,
+      ["-e", "setTimeout(function(){}, 15000)"],
+      { timeoutMs: 400 },
+    )
+    expect(result.timedOut).toBe(true)
+    expect(result.exit).toBe(124)
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(result.output).toBe(`${result.stdout}${result.stderr}`)
+  }, 5_000)
+
+  it("quotes metacharacters, spaces and embedded quotes with shellQuote", () => {
+    expect(shellQuote('a "b" & | < > $x', "linux")).toBe(`'a "b" & | < > $x'`)
+    expect(shellQuote("a'b", "linux")).toBe("'a'\\''b'")
+    expect(shellQuote("hello world", "linux")).toBe("'hello world'")
+    expect(shellQuote('a "b" & | < > $x', "win32")).toBe(`"a ""b"" & | < > $x"`)
+    expect(shellQuote("hello world", "win32")).toBe(`"hello world"`)
   })
 
   it("runs a command that quotes a path containing a space", async () => {

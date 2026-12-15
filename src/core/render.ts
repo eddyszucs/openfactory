@@ -1,7 +1,7 @@
 import type { Factory, SessionLedger, StepState } from "./types.js"
 import { FactoryRegistry } from "./factory/registry.js"
 import { currentStepNumber, missingClosing, nextStep, orderedRuns, totalStepCount } from "./ledger/ledger.js"
-import { oneLine } from "./text.js"
+import { oneLine, sanitizeTerminal } from "./text.js"
 
 export function formatTime(at: number | undefined): string {
   if (!at) return "-"
@@ -23,12 +23,17 @@ function lintSummary(factory: Factory): string {
   return `${warnings} warning${warnings === 1 ? "" : "s"}`
 }
 
-export function renderList(registry: FactoryRegistry, repoRoot: string, globalRoot: string): string {
+export function renderList(
+  registry: FactoryRegistry,
+  repoRoot: string,
+  globalRoot: string,
+  harnessName = "opencode",
+): string {
   const lines: string[] = ["Openfactories libraries", `repo:   ${repoRoot}`, `global: ${globalRoot}`]
   const factories = registry.all()
   if (factories.length === 0) {
     lines.push("", "No factories found. Run /factory new to write one.")
-    return lines.join("\n")
+    return sanitizeTerminal(lines.join("\n"))
   }
   for (const layer of ["builtin", "global", "repo"] as const) {
     const group = factories.filter((factory) => factory.layer === layer)
@@ -45,10 +50,10 @@ export function renderList(registry: FactoryRegistry, repoRoot: string, globalRo
   }
   lines.push(
     "",
-    "CI is not an event in opencode. A CI failure is only detectable from a matching shell result, or by loading the",
+    `CI is not an event in ${harnessName}. A CI failure is only detectable from a matching shell result, or by loading the`,
     "factory explicitly with /factory <id>.",
   )
-  return lines.join("\n")
+  return sanitizeTerminal(lines.join("\n"))
 }
 
 export function renderStatus(ledger: SessionLedger, stopCheckAvailable: boolean, factoryID?: string): string {
@@ -65,11 +70,11 @@ export function renderStatus(ledger: SessionLedger, stopCheckAvailable: boolean,
       "",
     )
   }
-  if (factoryID && ordered.length === 0) return `No run for "${factoryID}" in this session.`
+  if (factoryID && ordered.length === 0) return sanitizeTerminal(`No run for "${factoryID}" in this session.`)
   const live = ordered.filter((run) => run.state !== "closed")
   const closed = ordered.filter((run) => run.state === "closed")
   if (live.length === 0 && closed.length === 0) {
-    return [...lines, "No factories active in this session."].join("\n")
+    return sanitizeTerminal([...lines, "No factories active in this session."].join("\n"))
   }
   if (live.length > 0) {
     lines.push("Active factories in injection order:")
@@ -116,7 +121,7 @@ export function renderStatus(ledger: SessionLedger, stopCheckAvailable: boolean,
       }
     }
   }
-  return lines.join("\n")
+  return sanitizeTerminal(lines.join("\n"))
 }
 
 export function renderWhy(ledger: SessionLedger, factoryID?: string): string {
@@ -127,7 +132,7 @@ export function renderWhy(ledger: SessionLedger, factoryID?: string): string {
     (entry) => !factoryID || entry.factoryID === factoryID,
   )
   if (ordered.length === 0 && suppressions.length === 0) {
-    return factoryID ? `No active run for "${factoryID}".` : "No active factories to explain."
+    return sanitizeTerminal(factoryID ? `No active run for "${factoryID}".` : "No active factories to explain.")
   }
   const lines: string[] = []
   for (const run of ordered) {
@@ -154,7 +159,7 @@ export function renderWhy(ledger: SessionLedger, factoryID?: string): string {
       )
     }
   }
-  return lines.join("\n")
+  return sanitizeTerminal(lines.join("\n"))
 }
 
 export function renderSteps(run: { factory: { steps: { number: number; text: string }[]; closing: { step: number; id: string; text?: string }[] }; steps: Record<string, StepState> }): string {
@@ -168,7 +173,7 @@ export function renderSteps(run: { factory: { steps: { number: number; text: str
     const state = run.steps[String(step.step)]
     lines.push(`${step.step}. [${state?.status ?? "open"}] ${step.id}${step.text ? ` — ${oneLine(step.text, 100)}` : ""}`)
   }
-  return lines.join("\n")
+  return sanitizeTerminal(lines.join("\n"))
 }
 
 export { nextStep }

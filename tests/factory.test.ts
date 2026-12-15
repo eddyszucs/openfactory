@@ -181,6 +181,28 @@ describe("factory parsing", () => {
     expect(factory.lint.some((finding) => finding.rule === "machine-path")).toBe(true)
   })
 
+  it("rejects a Windows drive-letter absolute path in the body", () => {
+    const factory = parseFactory({
+      id: "coding",
+      layer: "global",
+      source: source("coding"),
+      fileText: explicitFactory({ body: "Run the script at C:\\Users\\alice\\project\\run.sh." }),
+    })
+    expect(factory.valid).toBe(false)
+    expect(factory.lint.some((finding) => finding.rule === "machine-path")).toBe(true)
+  })
+
+  it("rejects a UNC absolute path in the body", () => {
+    const factory = parseFactory({
+      id: "coding",
+      layer: "global",
+      source: source("coding"),
+      fileText: explicitFactory({ body: "Run the script at \\\\server\\share\\run.sh." }),
+    })
+    expect(factory.valid).toBe(false)
+    expect(factory.lint.some((finding) => finding.rule === "machine-path")).toBe(true)
+  })
+
   it("rejects requires on a repo factory", () => {
     const factory = parseFactory({
       id: "coding",

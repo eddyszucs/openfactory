@@ -541,6 +541,51 @@ describe("Claude Code mod", () => {
     expect(argv[argv.indexOf("--idle-ms") + 1]).toBe("300000")
   })
 
+  it("passes the daemon bearer token through the environment, not argv, and still connects", async () => {
+    const fake = registerFake()
+    register(fake.on)
+    const root = "C:/repo"
+    const $ = fakeDollar("session-1", root)
+    const launches: { argv: string[]; init: any }[] = []
+    $.process.run = async (argv: string[], init: unknown) => {
+      launches.push({ argv, init })
+      return {
+        exitCode: 0,
+        stdout: `OPENFACTORIES_DAEMON ${JSON.stringify({ port: 12345, project: root, version: "test" })}`,
+        stderr: "",
+      }
+    }
+    $.process.hookEnv = async () => ({ CLAUDE_PLUGIN_ROOT: "C:/plugin" })
+    $.env.get = async () => undefined
+    $.fs.read = async () => {
+      throw new Error("missing")
+    }
+    const requests: { url: string; init: any }[] = []
+    $.http.fetch = async (url: string, init: any = {}) => {
+      requests.push({ url, init })
+      if (url.endsWith("/health")) {
+        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+      }
+      return { status: 200, ok: true, text: '{"ok":true}', headers: {} }
+    }
+
+    await fake.find("prompt.submit")($, { text: "hello", origin: { kind: "composer" } }, async (event: unknown) => event)
+    expect(launches).toHaveLength(1)
+    const argv = launches[0]!.argv
+    const tokenIndex = argv.indexOf("--token")
+    // Pre-fix this fails: the token and its flag are on the command line.
+    expect(tokenIndex).toBe(-1)
+    expect(argv.some((argument) => argument.startsWith("--token"))).toBe(false)
+    const token = launches[0]!.init?.env?.OPENFACTORIES_DAEMON_TOKEN
+    expect(typeof token).toBe("string")
+    expect(token.length).toBeGreaterThan(0)
+    expect(argv).not.toContain(token)
+    expect(argv.join(" ")).not.toContain(token)
+
+    const event = requests.find((request) => request.url.endsWith("/event"))
+    expect(event?.init.headers.authorization).toBe(`Bearer ${token}`)
+  })
+
   it("reaches the generated daemon through the loopback transport and discovery file", async () => {
     const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-claude-transport-"))
     const root = path.join(base, "repo")
@@ -581,5 +626,323 @@ describe("Claude Code mod", () => {
       await daemon.close()
       await fs.rm(base, { recursive: true, force: true })
     }
+  })
+
+  it("negative-caches failed daemon launches during the cooldown and retries after it", async () => {
+    const fake = registerFake()
+    let now = 1_000_000
+    register(fake.on, { now: () => now })
+    const root = "C:/repo"
+    const $ = fakeDollar("session-1", root)
+    let launches = 0
+    let failLaunch = true
+    let throwNextEvent = false
+    $.process.run = async () => {
+      launches += 1
+      if (failLaunch) return { exitCode: 1, stdout: "", stderr: "broken node" }
+      return {
+        exitCode: 0,
+        stdout: `OPENFACTORIES_DAEMON ${JSON.stringify({ port: 12345, project: root, version: "test" })}`,
+        stderr: "",
+      }
+    }
+    $.process.hookEnv = async () => ({ CLAUDE_PLUGIN_ROOT: "C:/plugin" })
+    $.env.get = async () => undefined
+    $.fs.read = async () => {
+      throw new Error("missing")
+    }
+    let eventPosts = 0
+    $.http.fetch = async (url: string) => {
+      if (url.endsWith("/health")) {
+        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+      }
+      if (throwNextEvent) {
+        throwNextEvent = false
+        throw new Error("connection dropped")
+      }
+      if (url.endsWith("/event")) eventPosts += 1
+      return { status: 200, ok: true, text: '{"ok":true}', headers: {} }
+    }
+
+    const submit = (text: string) =>
+      fake.find("prompt.submit")($, { text, origin: { kind: "composer" } }, async (event: unknown) => event)
+
+    await submit("one")
+    await submit("two")
+    // Pre-fix this is 2: the failed launch is retried on the next hook.
+    expect(launches).toBe(1)
+
+    now += 30_000
+    await submit("three")
+    expect(launches).toBe(2)
+
+    now += 30_000
+    failLaunch = false
+    eventPosts = 0
+    await submit("four")
+    expect(launches).toBe(3)
+    expect(eventPosts).toBeGreaterThan(0)
+
+    // A successful launch clears the failure cache, so a dropped connection is
+    // relaunched immediately without waiting for another cooldown.
+    throwNextEvent = true
+    await submit("five")
+    expect(launches).toBe(4)
+  })
+
+  it("does not re-run a tool after its failure when the registration fallback is armed", async () => {
+    const { transport, calls } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    const hook = find("tool.call")
+    const event = { tool: "Write", tool_use_id: "call-fail", file_path: "src/a.ts" }
+    let nextCalls = 0
+    const next = async () => {
+      nextCalls += 1
+      throw new Error("tool exploded")
+    }
+
+    let outcome: any
+    let rejected = false
+    try {
+      outcome = await hook($, event, next)
+    } catch {
+      rejected = true
+      // Mirror the registration's `.catch(($, event, next) => next(event))`.
+      try {
+        outcome = await next(event)
+      } catch (fallbackError) {
+        outcome = fallbackError
+      }
+    }
+
+    expect(rejected).toBe(false)
+    expect(nextCalls).toBe(1)
+    expect(outcome).toEqual({ deny: expect.any(String) })
+    const errorEvent = calls.find(
+      (call) => call.path === "/event" && call.body.kind === "tool" && call.body.phase === "after",
+    )
+    expect(errorEvent?.body).toMatchObject({
+      kind: "tool",
+      sessionID: "session-1",
+      callID: "call-fail",
+      tool: "Write",
+      phase: "after",
+      status: "error",
+      paths: ["src/a.ts"],
+      output: "tool exploded",
+    })
+  })
+
+  it("does not call next twice when tool.check's next rejects", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    const hook = find("tool.check")
+    let nextCalls = 0
+    const next = async () => {
+      nextCalls += 1
+      throw new Error("check exploded")
+    }
+
+    let outcome: any
+    let rejected = false
+    try {
+      outcome = await hook($, { tool: "Write" }, next)
+    } catch {
+      rejected = true
+      try {
+        outcome = await next({ tool: "Write" })
+      } catch (fallbackError) {
+        outcome = fallbackError
+      }
+    }
+
+    expect(rejected).toBe(false)
+    expect(nextCalls).toBe(1)
+    expect(outcome).toMatchObject({ decision: "deny" })
+  })
+
+  it("runs the fail-open fallback inside hooks when setup throws before next", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+
+    let promptNextCalls = 0
+    const promptEvent = { text: "hello", origin: { kind: "composer" } }
+    const promptNext = async (event: unknown) => {
+      promptNextCalls += 1
+      return { event, via: "prompt" }
+    }
+    await expect(find("prompt.submit")($, promptEvent, promptNext)).resolves.toEqual({
+      event: promptEvent,
+      via: "prompt",
+    })
+    expect(promptNextCalls).toBe(1)
+
+    let toolNextCalls = 0
+    const toolEvent = { tool: "Write", tool_use_id: "call-1", file_path: "src/a.ts" }
+    const toolNext = async (event: unknown) => {
+      toolNextCalls += 1
+      return { event, via: "tool" }
+    }
+    await expect(find("tool.call")($, toolEvent, toolNext)).resolves.toEqual({
+      event: toolEvent,
+      via: "tool",
+    })
+    expect(toolNextCalls).toBe(1)
+
+    let offerNextCalls = 0
+    const offerEvent = { tool: "mcp__openfactories__factory_step", for: "list" }
+    const offerNext = async (event: unknown) => {
+      offerNextCalls += 1
+      return { event, via: "offer" }
+    }
+    await expect(
+      find("tool.offer", { tool: "mcp__openfactories__factory_step" })($, offerEvent, offerNext),
+    ).resolves.toEqual({
+      event: offerEvent,
+      via: "offer",
+    })
+    expect(offerNextCalls).toBe(1)
+
+    let compactNextCalls = 0
+    const compactNext = async (event: unknown) => {
+      compactNextCalls += 1
+      return { event, via: "compact" }
+    }
+    await expect(find("session.compact")($, { trigger: "manual" }, compactNext)).resolves.toEqual({
+      event: { trigger: "manual" },
+      via: "compact",
+    })
+    expect(compactNextCalls).toBe(1)
+
+    let commandNextCalls = 0
+    const commandNext = async (event: unknown) => {
+      commandNextCalls += 1
+      return event
+    }
+    await expect(
+      find("command.run", { command: "factory" })($, { command: "factory", args: "status" }, commandNext),
+    ).resolves.toEqual({ text: "Openfactories command failed." })
+    expect(commandNextCalls).toBe(0)
+
+    let checkNextCalls = 0
+    const checkNext = async () => {
+      checkNextCalls += 1
+      return { decision: "ask" }
+    }
+    await expect(find("tool.check")($, { tool: "Write" }, checkNext)).resolves.toEqual({
+      decision: "deny",
+      reason: "Openfactories could not check this tool call.",
+    })
+    expect(checkNextCalls).toBe(1)
+  })
+
+  it("fails open for turn.start when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { turn: 1 }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "turn.start" }
+    }
+    await expect(find("turn.start")($, event, next)).resolves.toEqual({
+      event,
+      via: "turn.start",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for turn.complete when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { reason: "answer", isAborted: false }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "turn.complete" }
+    }
+    await expect(find("turn.complete")($, event, next)).resolves.toEqual({
+      event,
+      via: "turn.complete",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for session.start when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { cwd: "C:/repo" }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "session.start" }
+    }
+    await expect(find("session.start")($, event, next)).resolves.toEqual({
+      event,
+      via: "session.start",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("fails open for session.end when the host session lookup throws", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const event = { ended: true }
+    let nextCalls = 0
+    const next = async (input: unknown) => {
+      nextCalls += 1
+      return { event: input, via: "session.end" }
+    }
+    await expect(find("session.end")($, event, next)).resolves.toEqual({
+      event,
+      via: "session.end",
+    })
+    expect(nextCalls).toBe(1)
+  })
+
+  it("keeps the own-tool denial fallback and its next.called passthrough", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const hook = find("tool.call", { tool: "mcp__openfactories__factory_step" })
+    const event = { tool: "mcp__openfactories__factory_step", factory: "coding", step: 1, status: "done" }
+
+    let denialNextCalls = 0
+    const denialNext = async (input: unknown) => {
+      denialNextCalls += 1
+      return input
+    }
+    await expect(hook($, event, denialNext)).resolves.toEqual({
+      deny: "Openfactories failed, so the factory step was not recorded.",
+    })
+    expect(denialNextCalls).toBe(0)
+
+    let calledNextCalls = 0
+    const calledNext = Object.assign(
+      async (input: unknown) => {
+        calledNextCalls += 1
+        return { event: input, via: "own" }
+      },
+      { called: true },
+    )
+    await expect(hook($, event, calledNext)).resolves.toEqual({ event, via: "own" })
+    expect(calledNextCalls).toBe(1)
   })
 })

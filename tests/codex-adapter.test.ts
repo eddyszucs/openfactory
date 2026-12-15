@@ -338,6 +338,32 @@ describe("Codex hook policy", () => {
     }
   })
 
+  it("releases in-memory session state on SessionEnd while keeping the persisted ledger", async () => {
+    const context = await setup()
+    try {
+      const { adapter, core, host, root } = context
+      const base = { session_id: "s1", cwd: root }
+      await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "continue" })
+      expect(core.getLedger("s1")).toBeDefined()
+      expect(core.trace.get("s1").length).toBeGreaterThan(0)
+      expect(await host.storage.get("ledger/s1")).toBeDefined()
+
+      await adapter.handleHook("SessionEnd", base)
+      expect(core.getLedger("s1")).toBeUndefined()
+      expect(core.trace.get("s1")).toEqual([])
+      expect(await host.storage.get("ledger/s1")).toBeDefined()
+
+      const restored = new Openfactories(host)
+      await restored.initialize()
+      const injection = await restored.contextInjection("s1")
+      expect(injection?.text).toContain('<factory id="coding"')
+      expect(injection?.activeFactoryIDs).toContain("coding")
+    } finally {
+      await cleanup(context)
+    }
+  })
+
   it("delivers read-only command output as systemMessage without observing its own tool", async () => {
     const context = await setup()
     try {

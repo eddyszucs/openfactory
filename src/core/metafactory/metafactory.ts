@@ -1,4 +1,4 @@
-import type { Factory, Observed, RepoConfig } from "../types.js"
+import type { Factory, Observed, Predicate, RepoConfig } from "../types.js"
 import type { TraceEvent } from "../trace/trace.js"
 import { matchIntent } from "../triggers/intent.js"
 import type { PredicateContext } from "../triggers/state.js"
@@ -101,51 +101,61 @@ export interface ReplayResult {
   findings: ReplayFinding[]
 }
 
+const TRACE_EVENT_BUILDERS: Record<TraceEvent["kind"], (entry: TraceEvent) => Observed | undefined> = {
+  prompt: (entry) => ({
+    kind: "prompt",
+    sessionID: "",
+    text: String(entry.summary),
+    origin: (entry.data?.origin as "user" | "plugin" | undefined) ?? "user",
+    messageID: entry.data?.messageID as string | undefined,
+  }),
+  tool: (entry) => ({
+    kind: "tool",
+    sessionID: "",
+    callID: String(entry.data?.callID ?? ""),
+    tool: String(entry.data?.tool ?? "tool"),
+    phase: "before",
+    paths: entry.data?.paths as string[] | undefined,
+  }),
+  shell: (entry) => ({
+    kind: "shell",
+    sessionID: "",
+    callID: String(entry.data?.callID ?? ""),
+    command: String(entry.data?.command ?? entry.summary),
+    cwd: String(entry.data?.cwd ?? ""),
+  }),
+  result: (entry) => ({
+    kind: "result",
+    sessionID: "",
+    callID: String(entry.data?.callID ?? ""),
+    command: String(entry.data?.command ?? ""),
+    exit: Number(entry.data?.exit ?? 0),
+    output: String(entry.data?.output ?? ""),
+  }),
+  vcs: (entry) => {
+    const [branch, state] = entry.summary.split(" ")
+    return { kind: "vcs", sessionID: "", branch: branch ?? "", dirty: state === "dirty" }
+  },
+  turn: (entry) => ({
+    kind: "turn",
+    sessionID: "",
+    phase: entry.summary.startsWith("start") ? "start" : "end",
+  }),
+  factory: () => undefined,
+}
+
 function toEvent(entry: TraceEvent): Observed | undefined {
-  switch (entry.kind) {
-    case "prompt":
-      return {
-        kind: "prompt",
-        sessionID: "",
-        text: String(entry.summary),
-        origin: (entry.data?.origin as "user" | "plugin" | undefined) ?? "user",
-        messageID: entry.data?.messageID as string | undefined,
-      }
-    case "tool":
-      return {
-        kind: "tool",
-        sessionID: "",
-        callID: String(entry.data?.callID ?? ""),
-        tool: String(entry.data?.tool ?? "tool"),
-        phase: "before",
-        paths: entry.data?.paths as string[] | undefined,
-      }
-    case "shell":
-      return {
-        kind: "shell",
-        sessionID: "",
-        callID: String(entry.data?.callID ?? ""),
-        command: String(entry.data?.command ?? entry.summary),
-        cwd: String(entry.data?.cwd ?? ""),
-      }
-    case "result":
-      return {
-        kind: "result",
-        sessionID: "",
-        callID: String(entry.data?.callID ?? ""),
-        command: String(entry.data?.command ?? ""),
-        exit: Number(entry.data?.exit ?? 0),
-        output: String(entry.data?.output ?? ""),
-      }
-    case "vcs": {
-      const [branch, state] = entry.summary.split(" ")
-      return { kind: "vcs", sessionID: "", branch: branch ?? "", dirty: state === "dirty" }
-    }
-    case "turn":
-      return { kind: "turn", sessionID: "", phase: entry.summary.startsWith("start") ? "start" : "end" }
-    default:
-      return undefined
-  }
+  const build = Object.hasOwn(TRACE_EVENT_BUILDERS, entry.kind)
+    ? TRACE_EVENT_BUILDERS[entry.kind]
+    : undefined
+  return build ? build(entry) : undefined
+}
+
+const PREDICATE_EVENT_KIND: Record<Predicate["on"], Observed["kind"]> = {
+  tool: "tool",
+  shell: "shell",
+  "shell.result": "result",
+  vcs: "vcs",
 }
 
 /**
@@ -185,14 +195,10 @@ export function replayDraft(
       if (promptIndex !== -1) candidates.push(promptIndex)
     }
     for (const predicate of factory.state) {
-      const kind =
-        predicate.on === "tool"
-          ? "tool"
-          : predicate.on === "shell"
-            ? "shell"
-            : predicate.on === "shell.result"
-              ? "result"
-              : "vcs"
+      const kind = Object.hasOwn(PREDICATE_EVENT_KIND, predicate.on)
+        ? PREDICATE_EVENT_KIND[predicate.on]
+        : undefined
+      if (!kind) continue
       const index = events.findIndex((event) => event.kind === kind)
       if (index !== -1) candidates.push(index)
     }

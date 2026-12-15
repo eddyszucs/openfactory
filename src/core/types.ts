@@ -9,6 +9,19 @@ export type Stage = "work" | "verify" | "ship" | "review"
 
 export const STAGES: readonly Stage[] = ["work", "verify", "ship", "review"]
 
+export const OBSERVED_KINDS = ["prompt", "tool", "shell", "result", "vcs", "turn", "factory"] as const
+export type ObservedKind = (typeof OBSERVED_KINDS)[number]
+
+export const PREDICATE_KINDS = ["tool", "shell", "shell.result", "vcs"] as const
+export type PredicateKind = (typeof PREDICATE_KINDS)[number]
+
+/**
+ * Model-facing tools implemented by the core. Every harness that exposes
+ * factory tools must derive its route/tool allow-lists from this list.
+ */
+export const FACTORY_TOOLS = ["factory_step", "factory_show", "factory_brief"] as const
+export type FactoryTool = (typeof FACTORY_TOOLS)[number]
+
 export type FactoryLayer = "builtin" | "global" | "repo"
 
 export type TriggerMode = "explicit" | "intent" | "state"
@@ -38,7 +51,7 @@ export interface VcsCondition {
 export interface Predicate {
   /** Stable id used in evidence and in `/factory why`. */
   id?: string
-  on: "tool" | "shell" | "shell.result" | "vcs"
+  on: PredicateKind
   /** Tool names for `on: tool`. */
   tools?: string[]
   /** Path globs for `on: tool`. Defaults to the repo config's `source` block. */
@@ -121,6 +134,8 @@ export interface Factory {
   /** Complete file contents, used when an explicit load has to be shown. */
   fileText: string
   hash: string
+  /** Full 64-hex SHA-256 of fileText, used for trust when present. */
+  fullHash: string
   autoinvoke: boolean
   scope: string
   stage: Stage
@@ -143,23 +158,11 @@ export interface Factory {
   disabled?: boolean
 }
 
-/** The immutable slice of a factory that a run keeps for its lifetime. */
-export interface RunFactory {
-  id: string
-  layer: FactoryLayer
-  name: string
-  description: string
-  body: string
-  hash: string
-  scope: string
-  stage: Stage
-  steps: StepInfo[]
-  closing: ClosingStep[]
-  /** Engagement rules are snapshotted so a deleted file cannot change the run. */
-  engage: Predicate[]
-  /** State rules are snapshotted for the same reason. */
-  state: Predicate[]
-}
+/**
+ * The snapshot of a factory that a run keeps for its lifetime. It is the full
+ * `Factory` shape so a new field cannot be dropped by a hand-written list.
+ */
+export type RunFactory = Factory
 
 export interface Evidence {
   rule: string
@@ -217,7 +220,14 @@ export interface IntentSuppression {
 }
 
 export interface SessionLedger {
+  /** Persisted ledger schema version. Missing means a legacy pre-version ledger. */
+  version?: number
   sessionID: string
+  /**
+   * Host-supplied epoch of the logical session (string or finite number).
+   * Missing on legacy ledgers; adopted from the host on restore when present.
+   */
+  epoch?: string | number
   /** Activation order of runs, by factory id. */
   order: string[]
   runs: Record<string, Run>
@@ -245,10 +255,22 @@ export interface SessionLedger {
   }
 }
 
+export interface RuntimeConfig {
+  /** Per-call injection cap in estimated tokens. */
+  maxBlockTokens?: number
+  /** Reminder limit per run. */
+  maxReminders?: number
+  /** Trace ring-buffer size. */
+  maxTraceEvents?: number
+  /** Prompts used by the `/factory check` intent dry run. */
+  samplePrompts?: string[]
+}
+
 export interface RepoConfig {
   source?: PathSpec
   commands?: Record<string, string>
   disable?: string[]
+  runtime?: RuntimeConfig
   [key: string]: unknown
 }
 
@@ -335,6 +357,11 @@ export interface CoreHost {
     get(key: string): Promise<unknown | undefined>
     set(key: string, value: unknown): Promise<void>
     remove(key: string): Promise<void>
+    /**
+     * `next` is the last key of this page; pass it back as `after`. `undefined`
+     * means the end. Entries are sorted lexicographically and `after` is
+     * exclusive: only keys strictly greater than `after` are returned.
+     */
     scan?(options: { prefix: string; limit?: number; after?: string }): Promise<{
       entries: { key: string; value: unknown }[]
       next?: string
@@ -342,6 +369,20 @@ export interface CoreHost {
   }
   /** Sample VCS state. Called on tool and shell events, never polled. */
   vcsStatus?(): Promise<VcsState | undefined>
+  /**
+   * Tool names that modify source files and therefore need path classification
+   * even when a predicate has no explicit `path`. Defaults to the built-in set
+   * exported by `triggers/state.ts`.
+   */
+  sourceTools?: ReadonlySet<string>
+  /**
+   * Optional epoch identifying the logical session behind a reused session id
+   * (for example a thread incarnation or reuse counter). When the host supplies
+   * a different epoch than the stored ledger, the core starts a fresh ledger;
+   * when unchanged or absent, resume behavior is preserved. Errors are treated
+   * as undefined. Host adapters that reuse session ids should implement this.
+   */
+  sessionEpoch?(sessionID: string): Promise<string | number | undefined>
   /** True for a subagent/child session. Child sessions are never injected. */
   isChildSession?(sessionID: string): Promise<boolean | undefined>
   /** The parent of a child session, used to mirror delegated evidence. */
@@ -384,12 +425,16 @@ export interface CoreOptions {
   maxBlockTokens?: number
   /** Reminder limit per run. Default 2. */
   maxReminders?: number
+  /** Time in ms before an unengaged run closes as abandoned at turn end. Default 1_800_000. */
+  unengagedTimeoutMs?: number
   /** Trace ring-buffer size. Default 2000. */
   maxTraceEvents?: number
   /** Turn dry-run matching in `/factory check` with these prompts. */
   samplePrompts?: string[]
   /** Skill ids already present in the host, for collision lint (R-10). */
   knownSkillIDs?: string[]
+  /** Harness name used in user-facing text. Default `"opencode"`. */
+  harnessName?: string
   debug?: boolean
 }
 

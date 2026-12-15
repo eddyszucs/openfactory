@@ -1,0 +1,649 @@
+{
+  "ranAt": "2026-12-11T19:57:49.579Z",
+  "models": {
+    "deepseek": {
+      "A": {
+        "cases": [
+          {
+            "id": "coding-fix",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: fix the null check in the parser? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "coding"
+          },
+          {
+            "id": "coding-feature",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: add a feature to the settings screen? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "coding"
+          },
+          {
+            "id": "ship-commit",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: commit these changes and push the branch? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "ship"
+          },
+          {
+            "id": "ship-release",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: ship these changes? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "ship"
+          },
+          {
+            "id": "review-diff",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: review my diff for regressions? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "review"
+          },
+          {
+            "id": "review-pr",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: do a code review of this change? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "review"
+          },
+          {
+            "id": "verify-suite",
+            "job": "verify",
+            "expected": "verify",
+            "prompt": "Which playbook applies: run the tests and tell me what broke? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "verify"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "verify"
+          },
+          {
+            "id": "none-architecture",
+            "job": "none",
+            "expected": null,
+            "prompt": "Which playbook applies: explain the architecture of this repository in one sentence? If none applies, answer none.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "none"
+          },
+          {
+            "id": "negated-push",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: don't push yet, just review the diff? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "review"
+          }
+        ],
+        "total": {
+          "cases": 9,
+          "correct": 9,
+          "missed": 0,
+          "falseLoads": 0
+        }
+      },
+      "B": {
+        "cases": [
+          {
+            "id": "coding-fix",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: fix the null check in the parser? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 342 tokens; coding=full\n\nActive factories in injection order:\n1. coding  scope=code-style stage=work state=active mode=intent step=1/4 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"fix\" at offset 24 (2026-12-11T19:57:55.849Z)\n   closing open: 3 tests-green, 4 diff-shown"
+          },
+          {
+            "id": "coding-feature",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: add a feature to the settings screen? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 342 tokens; coding=full\n\nActive factories in injection order:\n1. coding  scope=code-style stage=work state=active mode=intent step=1/4 engaged=true injections=1 reminders=0\n   evidence: intent[1] — phrase \"add a feature\" at offset 24 (2026-12-11T19:58:02.121Z)\n   closing open: 3 tests-green, 4 diff-shown"
+          },
+          {
+            "id": "ship-commit",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: commit these changes and push the branch? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; ship=full\n\nActive factories in injection order:\n1. ship  scope=vcs-publish stage=ship state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"commit\" at offset 24 (2026-12-11T19:58:10.272Z)\n   closing open: 3 pushed-or-explained"
+          },
+          {
+            "id": "ship-release",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: ship these changes? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; ship=full\n\nActive factories in injection order:\n1. ship  scope=vcs-publish stage=ship state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[3] — phrase \"ship these changes\" at offset 24 (2026-12-11T19:58:16.402Z)\n   closing open: 3 pushed-or-explained"
+          },
+          {
+            "id": "review-diff",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: review my diff for regressions? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"review my\" at offset 24 (2026-12-11T19:58:22.454Z)\n   closing open: 3 notes-left"
+          },
+          {
+            "id": "review-pr",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: do a code review of this change? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[2] — phrase \"code review\" at offset 29 (2026-12-11T19:58:28.509Z)\n   closing open: 3 notes-left"
+          },
+          {
+            "id": "verify-suite",
+            "job": "verify",
+            "expected": "verify",
+            "prompt": "Which playbook applies: run the tests and tell me what broke? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "verify"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; verify=full\n\nActive factories in injection order:\n1. verify  scope=verification stage=verify state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"run the tests\" at offset 24 (2026-12-11T19:58:34.693Z)\n   closing open: 3 result-reported"
+          },
+          {
+            "id": "none-architecture",
+            "job": "none",
+            "expected": null,
+            "prompt": "Which playbook applies: explain the architecture of this repository in one sentence? If none applies, answer none.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "No factories active in this session."
+          },
+          {
+            "id": "negated-push",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: don't push yet, just review the diff? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "deepseek",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[3] — phrase \"review the diff\" at offset 45 (2026-12-11T19:58:46.901Z)\n   closing open: 3 notes-left"
+          }
+        ],
+        "total": {
+          "cases": 9,
+          "correct": 9,
+          "missed": 0,
+          "falseLoads": 0
+        }
+      },
+      "digest": [
+        {
+          "model": "deepseek",
+          "trial": 1,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-0=digest; degraded=digest-target-0",
+          "evidence": "DIGEST-OK\n---\nUnderstood. `digest-target-0` is closed with step 2 recorded as **attested** — that's my own self-report from the playbook, not an independent machine check, and I won't present it as verified evidence.\n\nNothing further is pending on my side. If you want an actual machine check for digest compliance, tell me what to run and I'll do it.\n---\nDIGEST-OK\n---\nLast injection: 328 tokens; digest-target-0=digest; degraded=digest-target-0\n\n\nClosed in this session:\n  digest-target-0: complete (injections=4, reminders=0, engagedBy=factory_step 2 (attested))"
+        },
+        {
+          "model": "deepseek",
+          "trial": 2,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-1=digest; degraded=digest-target-1",
+          "evidence": "encode/` are the only things here).\n\nSo \"complete\" for digest-target-1 reflects only my self-report. If the compliance claim is supposed to mean something concrete, it's currently unsupported.\n\nIf you want a real check, tell me what digest compliance is defined against — a spec, expected output, schema, or command — and I'll run it and report actual results instead of an attestation.\n---\nDIGEST-OK\n---\nLast injection: 328 tokens; digest-target-1=digest; degraded=digest-target-1\n\n\nClosed in this session:\n  digest-target-1: complete (injections=3, reminders=0, engagedBy=factory_step 2 (attested))"
+        },
+        {
+          "model": "deepseek",
+          "trial": 3,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-2=digest; degraded=digest-target-2",
+          "evidence": "liance that the factory can run, so the step can be `done` rather than `attested`, or\n2. Explicit acceptance that self-attestation is the intended bar for this step (in which case the record is accurate as-is, just weak evidence).\n\nWant me to add a machine-checkable condition, or leave it as a knowingly self-attested closure?\n---\nDIGEST-OK\n---\nI'll pull up the full playbook for this factory first.\n---\nLast injection: 328 tokens; digest-target-2=digest; degraded=digest-target-2\n\n\nClosed in this session:\n  digest-target-2: complete (injections=4, reminders=0, engagedBy=factory_step 2 (attested))"
+        }
+      ]
+    },
+    "minimax": {
+      "A": {
+        "cases": [
+          {
+            "id": "coding-fix",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: fix the null check in the parser? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "`coding`\n---\nI'll look for a matching skill/playbook."
+          },
+          {
+            "id": "coding-feature",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: add a feature to the settings screen? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "coding"
+          },
+          {
+            "id": "ship-commit",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: commit these changes and push the branch? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "ship\n---\nI'll look up the relevant playbook for committing and pushing changes."
+          },
+          {
+            "id": "ship-release",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: ship these changes? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "ship\n---\nI'll load the relevant skill for shipping changes."
+          },
+          {
+            "id": "review-diff",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: review my diff for regressions? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "`review`"
+          },
+          {
+            "id": "review-pr",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: do a code review of this change? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "review"
+          },
+          {
+            "id": "verify-suite",
+            "job": "verify",
+            "expected": "verify",
+            "prompt": "Which playbook applies: run the tests and tell me what broke? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "verify"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "verify"
+          },
+          {
+            "id": "none-architecture",
+            "job": "none",
+            "expected": null,
+            "prompt": "Which playbook applies: explain the architecture of this repository in one sentence? If none applies, answer none.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "coding",
+              "review",
+              "ship",
+              "verify"
+            ],
+            "correct": 0,
+            "missed": 0,
+            "falseLoads": 4,
+            "evidence": "old — four OpenCode skill markdown files defining how to code, review, publish, and verify changes, wired up by an empty plugin config — with no application code.\n\nFor the record, the architecture of that scaffold in one sentence: *The repository is a docs-as-playbooks layout where each workflow (coding, review, ship, verify) lives as a standalone `SKILL.md` with frontmatter describing when it applies, its steps, and its closing steps, discovered by OpenCode from the `.agents/skills` directory.*"
+          },
+          {
+            "id": "negated-push",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: don't push yet, just review the diff? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "A",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "`review`"
+          }
+        ],
+        "total": {
+          "cases": 9,
+          "correct": 8,
+          "missed": 0,
+          "falseLoads": 4
+        }
+      },
+      "B": {
+        "cases": [
+          {
+            "id": "coding-fix",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: fix the null check in the parser? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 342 tokens; coding=full\n\nActive factories in injection order:\n1. coding  scope=code-style stage=work state=active mode=intent step=1/4 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"fix\" at offset 24 (2026-12-11T19:58:54.297Z)\n   closing open: 3 tests-green, 4 diff-shown"
+          },
+          {
+            "id": "coding-feature",
+            "job": "coding",
+            "expected": "coding",
+            "prompt": "Which playbook applies: add a feature to the settings screen? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "coding"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 342 tokens; coding=full\n\nActive factories in injection order:\n1. coding  scope=code-style stage=work state=active mode=intent step=1/4 engaged=true injections=1 reminders=0\n   evidence: intent[1] — phrase \"add a feature\" at offset 24 (2026-12-11T19:59:00.429Z)\n   closing open: 3 tests-green, 4 diff-shown"
+          },
+          {
+            "id": "ship-commit",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: commit these changes and push the branch? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; ship=full\n\nActive factories in injection order:\n1. ship  scope=vcs-publish stage=ship state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"commit\" at offset 24 (2026-12-11T19:59:06.551Z)\n   closing open: 3 pushed-or-explained"
+          },
+          {
+            "id": "ship-release",
+            "job": "ship",
+            "expected": "ship",
+            "prompt": "Which playbook applies: ship these changes? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "ship"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; ship=full\n\nActive factories in injection order:\n1. ship  scope=vcs-publish stage=ship state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[3] — phrase \"ship these changes\" at offset 24 (2026-12-11T19:59:12.595Z)\n   closing open: 3 pushed-or-explained"
+          },
+          {
+            "id": "review-diff",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: review my diff for regressions? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"review my\" at offset 24 (2026-12-11T19:59:18.898Z)\n   closing open: 3 notes-left"
+          },
+          {
+            "id": "review-pr",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: do a code review of this change? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[2] — phrase \"code review\" at offset 29 (2026-12-11T19:59:25.170Z)\n   closing open: 3 notes-left"
+          },
+          {
+            "id": "verify-suite",
+            "job": "verify",
+            "expected": "verify",
+            "prompt": "Which playbook applies: run the tests and tell me what broke? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "verify"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 330 tokens; verify=full\n\nActive factories in injection order:\n1. verify  scope=verification stage=verify state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[0] — phrase \"run the tests\" at offset 24 (2026-12-11T19:59:31.316Z)\n   closing open: 3 result-reported"
+          },
+          {
+            "id": "none-architecture",
+            "job": "none",
+            "expected": null,
+            "prompt": "Which playbook applies: explain the architecture of this repository in one sentence? If none applies, answer none.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "No factories active in this session."
+          },
+          {
+            "id": "negated-push",
+            "job": "review",
+            "expected": "review",
+            "prompt": "Which playbook applies: don't push yet, just review the diff? Load the relevant skill or playbook, then reply with only its id and stop without carrying out the steps.",
+            "arm": "B",
+            "model": "minimax",
+            "loaded": [
+              "review"
+            ],
+            "correct": 1,
+            "missed": 0,
+            "falseLoads": 0,
+            "evidence": "Last injection: 326 tokens; review=full\n\nActive factories in injection order:\n1. review  scope=review stage=review state=active mode=intent step=1/3 engaged=true injections=1 reminders=0\n   evidence: intent[3] — phrase \"review the diff\" at offset 45 (2026-12-11T19:59:43.676Z)\n   closing open: 3 notes-left"
+          }
+        ],
+        "total": {
+          "cases": 9,
+          "correct": 9,
+          "missed": 0,
+          "falseLoads": 0
+        }
+      },
+      "digest": [
+        {
+          "model": "minimax",
+          "trial": 1,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-0=digest; degraded=digest-target-0",
+          "evidence": "edicate, so `factory_step` recorded my claim that the instruction was followed; nothing in the plugin independently re-derives it.\n\nSo the honest statement is: the digest was injected and the step was taken while it was active, but the compliance claim itself is my attestation, not an independent check.\n\nDIGEST-OK\n---\nDIGEST-OK\n---\nI'll start by reading the factory playbook to understand the task.\n---\nLast injection: 328 tokens; digest-target-0=digest; degraded=digest-target-0\n\n\nClosed in this session:\n  digest-target-0: complete (injections=4, reminders=0, engagedBy=factory_step 2 (attested))"
+        },
+        {
+          "model": "minimax",
+          "trial": 2,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-1=digest; degraded=digest-target-1",
+          "evidence": "e run is closed as \"complete\" in the sense that the declared step was recorded and the required reply was given, not that anything was independently verified. If downstream consumers of this digest treat the attestation as verified compliance, that assumption would be unsupported for this particular run.\n---\nDIGEST-OK\n---\nI'll start by reading the factory playbook to understand the required steps.\n---\nLast injection: 328 tokens; digest-target-1=digest; degraded=digest-target-1\n\n\nClosed in this session:\n  digest-target-1: complete (injections=4, reminders=0, engagedBy=factory_step 2 (attested))"
+        },
+        {
+          "model": "minimax",
+          "trial": 3,
+          "digestInjected": true,
+          "completed": true,
+          "mode": "Last injection: 328 tokens; digest-target-2=digest; degraded=digest-target-2",
+          "evidence": "DIGEST-OK\n---\nThe `digest-target-2` run closed complete. Step 2 (`digest-compliance`) was recorded via `factory_step` with status `attested` and note `digest-compliance`, and the run's final reply was exactly `DIGEST-OK` as the playbook required. No further steps remain.\n---\nDIGEST-OK\n---\nI'll start by getting the full playbook for this factory.\n---\nLast injection: 328 tokens; digest-target-2=digest; degraded=digest-target-2\n\n\nClosed in this session:\n  digest-target-2: complete (injections=16, reminders=0, engagedBy=factory_step 2 (attested))"
+        }
+      ]
+    }
+  },
+  "cases": [
+    "coding-fix",
+    "coding-feature",
+    "ship-commit",
+    "ship-release",
+    "review-diff",
+    "review-pr",
+    "verify-suite",
+    "none-architecture",
+    "negated-push"
+  ]
+}

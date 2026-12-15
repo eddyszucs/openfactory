@@ -1,4 +1,4 @@
-import { Readable, Writable } from "node:stream"
+import { PassThrough, Readable, Writable } from "node:stream"
 import { describe, expect, it } from "vitest"
 import { CodexAdapter } from "../src/adapters/codex/adapter.js"
 import { CodexMcpServer, MCP_INSTRUCTIONS, MCP_TOOLS, runMcpServer } from "../src/adapters/codex/mcp.js"
@@ -132,6 +132,88 @@ describe("Codex MCP server", () => {
     const text = (call.result?.content as { text: string }[])[0]!.text
     expect(text).toContain("does not support MCP elicitation")
   })
+
+  it(
+    "times out an unanswered elicitation request and declines the form",
+    async () => {
+      const input = new PassThrough()
+      const chunks: string[] = []
+      let notify: (() => void) | undefined
+      const output = new Writable({
+        write(chunk, _encoding, callback) {
+          chunks.push(String(chunk))
+          notify?.()
+          callback()
+        },
+      })
+      const waitForResponse = (id: number, timeoutMs: number) =>
+        new Promise<RpcResponse>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            notify = undefined
+            reject(new Error(`no response for request ${id} within ${timeoutMs}ms`))
+          }, timeoutMs)
+          const check = () => {
+            for (const line of chunks.join("").split("\n")) {
+              if (line.trim() === "") continue
+              const message = JSON.parse(line) as RpcResponse
+              if (message.id !== id) continue
+              clearTimeout(timer)
+              notify = undefined
+              resolve(message)
+              return
+            }
+          }
+          notify = check
+          check()
+        })
+      const running = runMcpServer({
+        input,
+        output,
+        requestTimeoutMs: 100,
+        callTool: async (name, args) => {
+          expect(name).toBe("factory_command")
+          expect(args.args).toBe("new")
+          return {
+            content: "Ask the interview questions.",
+            form: {
+              title: "New factory interview",
+              fields: [{ key: "job", title: "Repeatable job", type: "string", required: true }],
+            },
+          }
+        },
+      })
+      try {
+        input.write(
+          `${JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2025-06-18", capabilities: { elicitation: {} } },
+          })}\n`,
+        )
+        await waitForResponse(1, 500)
+        input.write(
+          `${JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: { name: "factory_command", arguments: { args: "new" } },
+          })}\n`,
+        )
+        const call = await waitForResponse(2, 600)
+        const text = (call.result?.content as { text: string }[])[0]!.text
+        expect(text).toContain("Ask the interview questions.")
+        expect(text).toContain("declined the interview form")
+      } finally {
+        notify = undefined
+        input.end()
+        input.destroy()
+        output.destroy()
+        await running.catch(() => undefined)
+      }
+    },
+    1000,
+  )
 
   it("frames newline-delimited JSON over stdio", async () => {
     const chunks: string[] = []

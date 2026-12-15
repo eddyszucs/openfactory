@@ -1,15 +1,5 @@
 import type { CoreHost, Run, SessionLedger, TriggerMode } from "./types.js"
-import { missingClosing } from "./ledger/ledger.js"
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function asLedger(value: unknown): SessionLedger | undefined {
-  if (!isRecord(value)) return undefined
-  if (typeof value.sessionID !== "string" || !isRecord(value.runs)) return undefined
-  return value as unknown as SessionLedger
-}
+import { migrateLedger, missingClosing } from "./ledger/ledger.js"
 
 /**
  * Read every persisted ledger, with the in-memory copies taking precedence over
@@ -21,13 +11,14 @@ export async function collectLedgers(
   extra: Iterable<SessionLedger> = [],
 ): Promise<SessionLedger[]> {
   const bySession = new Map<string, SessionLedger>()
-  const scan = host.storage.scan
+  const scan = host.storage.scan?.bind(host.storage)
   if (scan) {
     let after: string | undefined
     for (let page = 0; page < 1000; page += 1) {
       const result = await scan({ prefix: "ledger/", after, limit: 100 })
       for (const entry of result.entries) {
-        const ledger = asLedger(entry.value)
+        if (entry.key.endsWith(".corrupt")) continue
+        const ledger = migrateLedger(entry.value)
         if (ledger) bySession.set(ledger.sessionID, ledger)
       }
       if (!result.next || result.next === after) break

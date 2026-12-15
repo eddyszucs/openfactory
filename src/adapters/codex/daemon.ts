@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { appendFileSync, realpathSync } from "node:fs"
+import { promises as fs, realpathSync } from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
 import { gitStatus } from "../../core/shell/shell.js"
 import type { CoreHost, Observed } from "../../core/types.js"
-import { CodexAdapter } from "./adapter.js"
+import { scrubCredentialEnvironment } from "../hostkit/env.js"
+import { CODEX_TOOLS, CodexAdapter } from "./adapter.js"
 import {
   isHealthy,
   readDiscovery,
@@ -45,6 +46,8 @@ export interface CodexDaemonOptions {
   skills?: boolean
   skillsDirectory?: string
   logger?: (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown) => void
+  /** Rotate OPENFACTORIES_LOG_FILE once it would exceed this many bytes. */
+  logMaxBytes?: number
   onIdleShutdown?: () => void
 }
 
@@ -58,8 +61,8 @@ export interface CodexDaemon {
 }
 
 const MAX_BODY = 1024 * 1024
+const DEFAULT_LOG_MAX_BYTES = 5 * 1024 * 1024
 
-const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
 const SAFE_ENV = new Set([
   "PATH",
   "PATHEXT",
@@ -90,14 +93,7 @@ const SAFE_ENV_PREFIX = /^(OPENFACTORIES_|PLUGIN_|CLAUDE_PLUGIN_|NODE_|LC_)/
  * narrower allowlist from `safeEnvironment`.
  */
 export function scrubEnvironment(env: NodeJS.ProcessEnv = process.env): string[] {
-  const removed: string[] = []
-  for (const key of Object.keys(env)) {
-    if (SAFE_ENV.has(key) || SAFE_ENV_PREFIX.test(key)) continue
-    if (!CREDENTIAL_SHAPE.test(key)) continue
-    delete env[key]
-    removed.push(key)
-  }
-  return removed
+  return scrubCredentialEnvironment(env, (key) => SAFE_ENV.has(key) || SAFE_ENV_PREFIX.test(key))
 }
 
 function builtinFactoriesDir(): string {
@@ -197,6 +193,54 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
   await ensureStateDirectory(dataDirectory, projectDirectory)
 
   const logFile = process.env.OPENFACTORIES_LOG_FILE
+  const logMaxBytes = options.logMaxBytes ?? DEFAULT_LOG_MAX_BYTES
+  const pendingLogLines: string[] = []
+  let logQueue: Promise<void> = Promise.resolve()
+  let logFlushScheduled = false
+
+  const writeLogBatch = async (lines: string[]): Promise<void> => {
+    if (!logFile || lines.length === 0) return
+    const batch = lines.join("")
+    try {
+      const size = await fs
+        .stat(logFile)
+        .then((info) => info.size)
+        .catch(() => 0)
+      if (size > 0 && size + Buffer.byteLength(batch, "utf8") > logMaxBytes) {
+        const rotated = `${logFile}.1`
+        await fs.rm(rotated, { force: true }).catch(() => undefined)
+        await fs.rename(logFile, rotated).catch(() => undefined)
+      }
+    } catch {
+      // Rotation is best-effort; logging must never break the daemon.
+    }
+    try {
+      await fs.appendFile(logFile, batch, "utf8")
+    } catch {
+      // Logging must never break the daemon.
+    }
+  }
+
+  const scheduleLogFlush = (): void => {
+    if (!logFile || logFlushScheduled || pendingLogLines.length === 0) return
+    logFlushScheduled = true
+    logQueue = logQueue
+      .then(async () => {
+        logFlushScheduled = false
+        const lines = pendingLogLines.splice(0)
+        if (lines.length > 0) await writeLogBatch(lines)
+      })
+      .catch(() => undefined)
+  }
+
+  const flushLogs = async (): Promise<void> => {
+    while (pendingLogLines.length > 0 || logFlushScheduled) {
+      await logQueue
+      if (pendingLogLines.length > 0) scheduleLogFlush()
+      else if (!logFlushScheduled) break
+    }
+  }
+
   const log = (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown): void => {
     if (level === "debug" && !debug) return
     if (options.logger) {
@@ -206,11 +250,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
     const suffix = fields === undefined ? "" : ` ${JSON.stringify(fields)}`
     const line = `[openfactories:codex] ${message}${suffix}\n`
     if (logFile) {
-      try {
-        appendFileSync(logFile, line)
-      } catch {
-        // Logging must never break the daemon.
-      }
+      pendingLogLines.push(line)
+      scheduleLogFlush()
       return
     }
     process.stderr.write(line)
@@ -269,6 +310,7 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
   }
 
   const core = new Openfactories(host, {
+    harnessName: "Codex",
     debug,
     maxBlockTokens: options.maxBlockTokens,
     maxReminders: options.maxReminders,
@@ -345,7 +387,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       if (request.method === "POST" && segments[0] === "mcp" && segments.length === 2) {
         const body = await readBody(request)
         const tool = decodeURIComponent(segments[1]!)
-        if (!["factory_step", "factory_show", "factory_brief", "factory_command"].includes(tool)) {
+        // Codex-local extension point: CODEX_TOOLS adds factory_command.
+        if (!CODEX_TOOLS.some((allowed) => allowed === tool)) {
           send(response, 404, { ok: false, error: `unknown openfactories tool: ${tool}` })
           return
         }
@@ -401,8 +444,14 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
         }
-        const result = await core.command(typeof record.args === "string" ? record.args : "", sessionID)
-        send(response, 200, { ok: true, result })
+        // Share the MCP tool path so user-only commands pass the same
+        // "the user asked for this" gate instead of calling core directly.
+        const result = await adapter.handleTool(
+          "factory_command",
+          { args: typeof record.args === "string" ? record.args : "" },
+          { session: sessionID },
+        )
+        send(response, 200, { ok: !result.isError, result })
         return
       }
 
@@ -512,6 +561,7 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       const timer = setTimeout(resolve, 2_000)
       timer.unref?.()
     })
+    await flushLogs()
     options.onIdleShutdown?.()
   }
 

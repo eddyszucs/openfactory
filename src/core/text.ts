@@ -37,3 +37,23 @@ export function oneLine(value: string, limit = 160): string {
   const text = value.replace(/\s+/g, " ").trim()
   return text.length > limit ? `${text.slice(0, limit - 3)}...` : text
 }
+
+// ANSI escape sequences and control characters can change terminal state or
+// forge output when untrusted text (ids, lint messages, paths) is printed.
+// Keep tabs and line breaks so multiline output stays readable.
+const STRING_CONTROL_SEQUENCE = /\u001b[\]PX^_][\s\S]*?(?:\u0007|\u001b\\)/g
+const CSI_SEQUENCE = /\u001b\[[0-?]*[ -/]*[@-~]/g
+const C1_CSI_SEQUENCE = /\u009b[0-?]*[ -/]*[@-~]/g
+const UNTERMINATED_STRING_CONTROL = /\u001b[\]PX^_][\s\S]*/g
+const OTHER_ESCAPE_SEQUENCE = /\u001b[ -/]*[0-~]/g
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
+
+export function sanitizeTerminal(value: string): string {
+  return value
+    .replace(STRING_CONTROL_SEQUENCE, "")
+    .replace(CSI_SEQUENCE, "")
+    .replace(C1_CSI_SEQUENCE, "")
+    .replace(UNTERMINATED_STRING_CONTROL, "")
+    .replace(OTHER_ESCAPE_SEQUENCE, "")
+    .replace(CONTROL_CHARACTERS, "")
+}

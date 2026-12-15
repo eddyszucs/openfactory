@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import type { ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
 import { promises as fs } from "node:fs"
 import http from "node:http"
@@ -6,8 +6,10 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { canonicalKey } from "../../core/paths.js"
+import { PACKAGE_VERSION } from "../../version.js"
+import { spawnNode } from "../hostkit/spawn.js"
 
-export const VERSION = "0.1.0"
+export const VERSION = PACKAGE_VERSION
 
 export interface Discovery {
   port: number
@@ -72,25 +74,40 @@ export function baseUrl(discovery: Pick<Discovery, "port">): string {
   return `http://127.0.0.1:${discovery.port}`
 }
 
-function isDiscovery(value: unknown): value is Discovery {
+export function isDiscovery(value: unknown, onWarning?: (message: string) => void): value is Discovery {
   if (!value || typeof value !== "object") return false
   const record = value as Record<string, unknown>
-  return (
-    typeof record.port === "number" &&
-    Number.isInteger(record.port) &&
-    record.port > 0 &&
-    typeof record.token === "string" &&
-    record.token.length > 0 &&
-    typeof record.project === "string" &&
-    typeof record.startedAt === "number"
-  )
+  if (
+    typeof record.port !== "number" ||
+    !Number.isInteger(record.port) ||
+    record.port <= 0 ||
+    typeof record.token !== "string" ||
+    record.token.length === 0 ||
+    typeof record.project !== "string" ||
+    typeof record.startedAt !== "number"
+  ) {
+    return false
+  }
+  if (record.version !== VERSION) {
+    const found =
+      typeof record.version === "string"
+        ? record.version
+        : record.version === undefined
+          ? "missing"
+          : String(record.version)
+    onWarning?.(`daemon discovery version mismatch: found ${found}, expected ${VERSION}; connecting anyway`)
+  }
+  return true
 }
 
-export async function readDiscovery(dataDirectory: string): Promise<Discovery | undefined> {
+export async function readDiscovery(
+  dataDirectory: string,
+  onWarning?: (message: string) => void,
+): Promise<Discovery | undefined> {
   try {
     const text = await fs.readFile(discoveryPath(dataDirectory), "utf8")
     const value: unknown = JSON.parse(text)
-    if (!isDiscovery(value)) return undefined
+    if (!isDiscovery(value, onWarning)) return undefined
     return { ...value, dataDirectory: typeof value.dataDirectory === "string" ? value.dataDirectory : dataDirectory }
   } catch {
     return undefined
@@ -124,17 +141,27 @@ export function requestJson(
   options: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {},
 ): Promise<JsonResponse> {
   const method = options.method ?? "GET"
+  const timeoutMs = options.timeoutMs ?? 5_000
   const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
   return new Promise((resolve, reject) => {
     let settled = false
+    let deadline: NodeJS.Timeout | undefined
+    const clearDeadline = () => {
+      if (deadline !== undefined) {
+        clearTimeout(deadline)
+        deadline = undefined
+      }
+    }
     const finish = (result: JsonResponse) => {
       if (settled) return
       settled = true
+      clearDeadline()
       resolve(result)
     }
     const fail = (error: Error) => {
       if (settled) return
       settled = true
+      clearDeadline()
       reject(error)
     }
     const request = http.request(
@@ -164,7 +191,11 @@ export function requestJson(
         })
       },
     )
-    request.setTimeout(options.timeoutMs ?? 5_000, () => {
+    deadline = setTimeout(() => {
+      fail(new Error("request timed out"))
+      request.destroy(new Error("request timed out"))
+    }, timeoutMs)
+    request.setTimeout(timeoutMs, () => {
       request.destroy(new Error("request timed out"))
     })
     request.on("error", fail)
@@ -215,7 +246,8 @@ function defaultSpawn(context: {
   }
   const script = daemonScriptPath()
   try {
-    const child = spawn(process.execPath, [script, "--project", context.projectDirectory, "--data", context.dataDirectory], {
+    const child = spawnNode({
+      args: [script, "--project", context.projectDirectory, "--data", context.dataDirectory],
       cwd: context.projectDirectory,
       detached: true,
       stdio: "ignore",
@@ -260,6 +292,11 @@ async function releaseLock(dataDirectory: string): Promise<void> {
 /** Cross-process ownership guard for the in-process MCP daemon. */
 export async function acquireDaemonLock(dataDirectory: string): Promise<boolean> {
   if (await lockIsFresh(dataDirectory)) return false
+  if (await takeLock(dataDirectory)) return true
+  // takeLock failed because a lock file exists. If it is stale (its owner was
+  // killed without releasing it), remove it and retry once.
+  if (await lockIsFresh(dataDirectory)) return false
+  await releaseLock(dataDirectory)
   return takeLock(dataDirectory)
 }
 
@@ -283,12 +320,7 @@ export async function ensureDaemon(options: EnsureDaemonOptions): Promise<Ensure
 
   if (options.allowSpawn === false) return { discovery: undefined, spawned: false }
 
-  let ownsLock = false
-  if (await lockIsFresh(options.dataDirectory)) {
-    ownsLock = false
-  } else {
-    ownsLock = await takeLock(options.dataDirectory)
-  }
+  const ownsLock = await acquireDaemonLock(options.dataDirectory)
 
   if (!ownsLock) {
     const deadline = Date.now() + timeoutMs

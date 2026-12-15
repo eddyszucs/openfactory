@@ -4,7 +4,7 @@ import readline from "node:readline"
 import type { Readable, Writable } from "node:stream"
 import type { FormField } from "../../core/types.js"
 import { ensureDaemon, requestJson, resolveDataDirectory, VERSION } from "./discovery.js"
-import type { ToolResult } from "./adapter.js"
+import { CODEX_TOOLS, type CodexTool, type ToolResult } from "./adapter.js"
 
 export interface McpToolDefinition {
   name: string
@@ -29,9 +29,8 @@ const SESSION_PROPERTY = {
   description: "Codex thread id. Only needed when more than one session is active in this project.",
 }
 
-export const MCP_TOOLS: McpToolDefinition[] = [
-  {
-    name: "factory_step",
+const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> = {
+  factory_step: {
     description:
       "Record progress on an active factory step. Use status attested when the playbook has no machine check, and blocked to record a conflict. Returns an error when no factory is active.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -48,8 +47,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_show",
+  factory_show: {
     description:
       "Return the full playbook of an active factory and force a full injection on the next model call. Returns an error when no factory is active.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -62,8 +60,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_brief",
+  factory_brief: {
     description:
       "Return the steps and closing checks a subagent brief must carry. Use this before delegating work to a Codex subagent.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -76,8 +73,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_command",
+  // Codex-local extension point; see CODEX_TOOLS in adapter.ts.
+  factory_command: {
     description:
       "Run an Openfactories /factory command for this session: an explicit factory load, or one of list, status, why, report, show, pause, resume, skip, off, approve, revoke, new, mine, export, forget, check. Use this for every /factory request; never invent a factory. Approval, skip, forget, export, pause/resume, new and mine require the matching /factory command in the user's own prompt.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -94,7 +91,12 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-]
+}
+
+export const MCP_TOOLS: McpToolDefinition[] = CODEX_TOOLS.map((name) => ({
+  name,
+  ...MCP_TOOL_DEFINITIONS[name],
+}))
 
 export type McpToolCaller = (
   name: string,
@@ -316,13 +318,20 @@ export function createDaemonToolCaller(options: DaemonToolCallerOptions = {}): M
   }
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
+
 class StdioTransport {
   private readonly output: Writable
-  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+  private readonly requestTimeoutMs: number
+  private readonly pending = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
+  >()
   private nextID = 1
 
-  constructor(output: Writable) {
+  constructor(output: Writable, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
     this.output = output
+    this.requestTimeoutMs = requestTimeoutMs
   }
 
   send(message: unknown): void {
@@ -333,7 +342,14 @@ class StdioTransport {
     const id = this.nextID
     this.nextID += 1
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        const entry = this.pending.get(id)
+        if (!entry) return
+        this.pending.delete(id)
+        entry.reject(new Error(`MCP request timed out after ${this.requestTimeoutMs}ms: ${method}`))
+      }, this.requestTimeoutMs)
+      timer.unref()
+      this.pending.set(id, { resolve, reject, timer })
       this.send({ jsonrpc: "2.0", id, method, params })
     })
   }
@@ -345,6 +361,7 @@ class StdioTransport {
     const entry = this.pending.get(id)
     if (!entry) return false
     this.pending.delete(id)
+    clearTimeout(entry.timer)
     if (message.error !== undefined) {
       const error = asRecord(message.error)
       entry.reject(new Error(typeof error?.message === "string" ? error.message : "MCP request failed"))
@@ -355,7 +372,10 @@ class StdioTransport {
   }
 
   close(): void {
-    for (const entry of this.pending.values()) entry.reject(new Error("MCP transport closed"))
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer)
+      entry.reject(new Error("MCP transport closed"))
+    }
     this.pending.clear()
   }
 }
@@ -365,11 +385,12 @@ export interface McpStdioOptions {
   output: Writable
   callTool: McpToolCaller
   onError?: (error: unknown) => void
+  requestTimeoutMs?: number
 }
 
 /** Newline-delimited JSON-RPC over stdio, the MCP stdio framing. */
 export async function runMcpServer(options: McpStdioOptions): Promise<void> {
-  const transport = new StdioTransport(options.output)
+  const transport = new StdioTransport(options.output, options.requestTimeoutMs)
   const elicit: McpElicitor = async (form) => {
     mcpLog("elicitation request", { title: form.title, fields: form.fields.map((field) => field.key) })
     const result = await transport.request("elicitation/create", {

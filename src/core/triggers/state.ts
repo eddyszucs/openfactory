@@ -8,6 +8,8 @@ export interface PredicateContext {
   projectRoot: string
   config: RepoConfig
   vcs?: VcsState
+  /** Host tool names that modify source files. Defaults to `DEFAULT_SOURCE_TOOLS`. */
+  sourceTools?: ReadonlySet<string>
 }
 
 export interface PredicateMatch {
@@ -15,12 +17,32 @@ export interface PredicateMatch {
   detail: string
 }
 
-const SOURCE_TOOLS = new Set(["edit", "write", "patch", "multiedit", "apply_patch", "str_replace"])
+export const DEFAULT_SOURCE_TOOLS: ReadonlySet<string> = new Set([
+  "edit",
+  "write",
+  "patch",
+  "multiedit",
+  "apply_patch",
+  "str_replace",
+])
 
-function timeoutSafeRegex(pattern: string, value: string): boolean {
+function hasSourceTool(sourceTools: ReadonlySet<string>, tool: string): boolean {
+  const lower = tool.toLowerCase()
+  for (const entry of sourceTools) {
+    if (entry.toLowerCase() === lower) return true
+  }
+  return false
+}
+
+// Regex matching has no timeout (a worker thread would be needed for one), so
+// bound the work by capping the value length before applying predicate regexes.
+// A match that only occurs after this prefix is intentionally not observed.
+const MAX_PREDICATE_VALUE_LENGTH = 64_000
+
+function boundedRegexMatch(pattern: string, value: string): boolean {
   const compiled = compilePattern(pattern)
   if ("error" in compiled) return false
-  return compiled.regex.test(value)
+  return compiled.regex.test(value.slice(0, MAX_PREDICATE_VALUE_LENGTH))
 }
 
 function pathsFor(event: Extract<Observed, { kind: "tool" }>, projectRoot: string): string[] {
@@ -53,7 +75,8 @@ function toolMatches(predicate: Predicate, event: Extract<Observed, { kind: "too
   if (predicate.tools && !predicate.tools.some((tool) => tool.toLowerCase() === event.tool.toLowerCase())) return null
   const paths = pathsFor(event, context.projectRoot)
   const defaults: PathSpec | undefined = context.config.source
-  const shouldClassify = Boolean(predicate.path) || (predicate.tools ?? []).some((tool) => SOURCE_TOOLS.has(tool.toLowerCase()))
+  const sourceTools = context.sourceTools ?? DEFAULT_SOURCE_TOOLS
+  const shouldClassify = Boolean(predicate.path) || (predicate.tools ?? []).some((tool) => hasSourceTool(sourceTools, tool))
   if (shouldClassify) {
     const matching = paths.filter((value) => pathMatches(value, predicate.path, defaults))
     if (matching.length === 0) return null
@@ -79,9 +102,57 @@ function requirementMatches(predicate: Predicate, context: PredicateContext): bo
     if (!requirement.vcs) continue
     if (!context.vcs) return false
     if (requirement.vcs.dirty !== undefined && requirement.vcs.dirty !== context.vcs.dirty) return false
-    if (requirement.vcs.branch && !timeoutSafeRegex(requirement.vcs.branch, context.vcs.branch)) return false
+    if (requirement.vcs.branch && !boundedRegexMatch(requirement.vcs.branch, context.vcs.branch)) return false
   }
   return true
+}
+
+type PredicateEvaluator = (
+  predicate: Predicate,
+  event: Observed,
+  context: PredicateContext,
+) => PredicateMatch | null
+
+const PREDICATE_EVALUATORS: Record<Predicate["on"], PredicateEvaluator> = {
+  tool: (predicate, event, context) => {
+    if (event.kind !== "tool" || event.phase !== "before") return null
+    return toolMatches(predicate, event, context)
+  },
+  shell: (predicate, event, context) => {
+    if (event.kind !== "shell") return null
+    if (predicate.command && !boundedRegexMatch(predicate.command, event.command)) return null
+    if (!cwdMatches(predicate, event.cwd, context)) return null
+    return {
+      rule: predicate.id ?? "shell",
+      detail: `${oneLine(event.command, 120)} (call ${event.callID})`,
+    }
+  },
+  "shell.result": (predicate, event) => {
+    if (event.kind !== "result") return null
+    const commandMatches = predicate.command ? boundedRegexMatch(predicate.command, event.command) : true
+    if (!commandMatches) return null
+    const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
+    const outputMatches = predicate.output ? boundedRegexMatch(predicate.output, event.output) : true
+    let matched = exitMatches && outputMatches
+    if (predicate.negate) matched = !matched
+    if (!matched) return null
+    return {
+      rule: predicate.id ?? "shell.result",
+      detail: `${oneLine(event.command, 100)} exited ${event.exit}${predicate.negate ? " and did not match the excluded output" : ""}`,
+    }
+  },
+  vcs: (predicate, event) => {
+    if (event.kind !== "vcs") return null
+    let matched = true
+    if (predicate.dirty !== undefined) matched &&= event.dirty === predicate.dirty
+    if (predicate.branch) matched &&= boundedRegexMatch(predicate.branch, event.branch)
+    if (predicate.negate) matched = !matched
+    if (!matched) return null
+    return {
+      rule: predicate.id ?? "vcs",
+      detail: `branch ${event.branch}, ${event.dirty ? "dirty" : "clean"}`,
+    }
+  },
 }
 
 /**
@@ -95,49 +166,11 @@ export function evaluatePredicate(
 ): PredicateMatch | null {
   if (!requirementMatches(predicate, context)) return null
 
-  switch (predicate.on) {
-    case "tool": {
-      if (event.kind !== "tool" || event.phase !== "before") return null
-      return toolMatches(predicate, event, context)
-    }
-    case "shell": {
-      if (event.kind !== "shell") return null
-      if (predicate.command && !timeoutSafeRegex(predicate.command, event.command)) return null
-      if (!cwdMatches(predicate, event.cwd, context)) return null
-      return {
-        rule: predicate.id ?? "shell",
-        detail: `${oneLine(event.command, 120)} (call ${event.callID})`,
-      }
-    }
-    case "shell.result": {
-      if (event.kind !== "result") return null
-      const commandMatches = predicate.command ? timeoutSafeRegex(predicate.command, event.command) : true
-      if (!commandMatches) return null
-      const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
-      const outputMatches = predicate.output ? timeoutSafeRegex(predicate.output, event.output) : true
-      let matched = exitMatches && outputMatches
-      if (predicate.negate) matched = !matched
-      if (!matched) return null
-      return {
-        rule: predicate.id ?? "shell.result",
-        detail: `${oneLine(event.command, 100)} exited ${event.exit}${predicate.negate ? " and did not match the excluded output" : ""}`,
-      }
-    }
-    case "vcs": {
-      if (event.kind !== "vcs") return null
-      let matched = true
-      if (predicate.dirty !== undefined) matched &&= event.dirty === predicate.dirty
-      if (predicate.branch) matched &&= timeoutSafeRegex(predicate.branch, event.branch)
-      if (predicate.negate) matched = !matched
-      if (!matched) return null
-      return {
-        rule: predicate.id ?? "vcs",
-        detail: `branch ${event.branch}, ${event.dirty ? "dirty" : "clean"}`,
-      }
-    }
-    default:
-      return null
-  }
+  const evaluator = Object.hasOwn(PREDICATE_EVALUATORS, predicate.on)
+    ? PREDICATE_EVALUATORS[predicate.on]
+    : undefined
+  if (!evaluator) return null
+  return evaluator(predicate, event, context)
 }
 
 export function evaluateAny(

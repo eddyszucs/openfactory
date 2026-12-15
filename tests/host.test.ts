@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { startCodexDaemon } from "../src/adapters/codex/daemon.js"
 import { requestJson } from "../src/adapters/codex/discovery.js"
 import { FileStorage } from "../src/adapters/codex/storage.js"
@@ -100,6 +100,67 @@ describe("Codex host daemon", () => {
     }
   })
 
+  it("gates /command with the same user-prompt check as /mcp", async () => {
+    const base = await workspace()
+    const data = path.join(path.dirname(base.root), "data")
+    const factory = explicitFactory()
+    await writeRepoFactory(base.root, "coding", factory)
+    await fs.mkdir(data, { recursive: true })
+    let daemon: Awaited<ReturnType<typeof startCodexDaemon>> | undefined
+    try {
+      daemon = await startCodexDaemon({
+        projectDirectory: base.root,
+        dataDirectory: data,
+        home: base.home,
+        builtinFactoriesDir: base.builtin,
+        logger: () => undefined,
+      })
+      const url = `http://127.0.0.1:${daemon.discovery.port}`
+      const token = daemon.discovery.token
+
+      const raw = await requestJson(`${url}/command`, {
+        method: "POST",
+        token,
+        body: { sessionID: "s1", args: "approve coding" },
+      })
+      expect(raw.status).toBe(200)
+      const rawResult = (raw.body as { result?: { isError?: boolean; content?: string } }).result
+      expect(rawResult?.isError).toBe(true)
+      expect(rawResult?.content).toContain("is a user action")
+      expect(daemon.core.registry.get("coding")?.trusted).toBe(false)
+
+      const mcp = await requestJson(`${url}/mcp/factory_command`, {
+        method: "POST",
+        token,
+        body: { arguments: { args: "approve coding" }, session: "s1" },
+      })
+      expect(mcp.status).toBe(200)
+      const mcpResult = mcp.body as { isError?: boolean; content?: string }
+      expect(mcpResult.isError).toBe(true)
+      expect(mcpResult.content).toContain("is a user action")
+      expect(daemon.core.registry.get("coding")?.trusted).toBe(false)
+
+      await requestJson(`${url}/hook/UserPromptSubmit`, {
+        method: "POST",
+        token,
+        body: { session_id: "s1", turn_id: "turn-1", cwd: base.root, prompt: "/factory approve coding" },
+      })
+      const allowed = await requestJson(`${url}/command`, {
+        method: "POST",
+        token,
+        body: { sessionID: "s1", args: "approve coding" },
+      })
+      expect(allowed.status).toBe(200)
+      const allowedResult = (allowed.body as { result?: { isError?: boolean; content?: string } }).result
+      expect(allowedResult?.isError).not.toBe(true)
+      expect(allowedResult?.content).toContain("Approved")
+      expect(daemon.core.registry.get("coding")?.trusted).toBe(true)
+    } finally {
+      if (daemon) await daemon.close()
+      await cleanup(base)
+    }
+  })
+
   it("persists JSON with atomic files and scans keys in order", async () => {
     const base = await workspace()
     const data = path.join(path.dirname(base.root), "storage")
@@ -125,6 +186,43 @@ describe("Codex host daemon", () => {
     }
   })
 
+  it("keeps concurrent writes to the same key from sharing a temp file", async () => {
+    const base = await workspace()
+    const data = path.join(path.dirname(base.root), "storage-race")
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+    const originalRename = fs.rename.bind(fs)
+    const renames: { from: string; to: string }[] = []
+    let releaseRenames: (() => void) | undefined
+    const bothReachedRename = new Promise<void>((resolve) => {
+      releaseRenames = resolve
+    })
+    let renameTail: Promise<unknown> = Promise.resolve()
+    const renameSpy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      renames.push({ from: String(from), to: String(to) })
+      if (renames.length === 2) releaseRenames?.()
+      await bothReachedRename
+      const result = renameTail.then(() => originalRename(from, to))
+      renameTail = result.catch(() => undefined)
+      return result
+    })
+    try {
+      const warnings: string[] = []
+      const storage = new FileStorage(data, (message) => warnings.push(message))
+      await Promise.all([
+        storage.set("ledger/race", { writer: "first" }),
+        storage.set("ledger/race", { writer: "second" }),
+      ])
+      expect(warnings).toEqual([])
+      expect(new Set(renames.map((rename) => rename.from)).size).toBe(2)
+      const onDisk = JSON.parse(await fs.readFile(path.join(data, "ledger", "race.json"), "utf8"))
+      expect([{ writer: "first" }, { writer: "second" }]).toContainEqual(onDisk)
+    } finally {
+      renameSpy.mockRestore()
+      now.mockRestore()
+      await cleanup(base)
+    }
+  })
+
   it("keeps a failed write in memory instead of crashing the core", async () => {
     const base = await workspace()
     const blocked = path.join(path.dirname(base.root), "not-a-directory")
@@ -136,6 +234,30 @@ describe("Codex host daemon", () => {
       expect(await storage.get("ledger/s1")).toEqual({ sessionID: "s1" })
       expect(warnings).toHaveLength(1)
     } finally {
+      await cleanup(base)
+    }
+  })
+
+  it("rate-limits repeated failed-write warnings and reports the failure count", async () => {
+    const base = await workspace()
+    const blocked = path.join(path.dirname(base.root), "not-a-directory")
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+    try {
+      await fs.writeFile(blocked, "x", "utf8")
+      const warnings: { message: string; fields?: unknown }[] = []
+      const storage = new FileStorage(blocked, (message, fields) => warnings.push({ message, fields }))
+      await storage.set("ledger/s1", { sessionID: "s1" })
+      await storage.set("ledger/s2", { sessionID: "s2" })
+      expect(warnings).toHaveLength(1)
+
+      now.mockReturnValue(1_700_000_000_000 + 300_000 + 1)
+      await storage.set("ledger/s3", { sessionID: "s3" })
+      expect(warnings).toHaveLength(2)
+      expect(warnings[1]?.message).toContain("3 failures")
+      expect(warnings[1]?.fields).toMatchObject({ failures: 3 })
+      expect(await storage.get("ledger/s3")).toEqual({ sessionID: "s3" })
+    } finally {
+      now.mockRestore()
       await cleanup(base)
     }
   })
