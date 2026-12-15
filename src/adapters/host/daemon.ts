@@ -452,7 +452,18 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
         log("error", "host request failed", { route, error: String(error) })
         sendJson(res, 500, { ok: false, error: String((error as Error).message ?? error) })
       }
-    })()
+    })().catch((error) => {
+      log("error", "host request failed", { error: String(error) })
+      if (!res.headersSent) {
+        try {
+          sendJson(res, 500, { ok: false, error: String((error as Error)?.message ?? error) })
+        } catch {
+          res.end()
+        }
+      } else {
+        res.end()
+      }
+    })
   })
 
   await new Promise<void>((resolve, reject) => {

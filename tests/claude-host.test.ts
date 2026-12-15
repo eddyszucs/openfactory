@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -58,6 +59,30 @@ async function post(
   return { status: response.status, json: await response.json() }
 }
 
+function rawRequest(port: number, payload: string, timeoutMs = 1000): Promise<{ data: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1")
+    let data = ""
+    let settled = false
+    const finish = (timedOut: boolean): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve({ data, timedOut })
+    }
+    const timer = setTimeout(() => finish(true), timeoutMs)
+    socket.setEncoding("utf8")
+    socket.on("connect", () => socket.write(payload))
+    socket.on("data", (chunk: string) => {
+      data += chunk
+    })
+    socket.on("end", () => finish(false))
+    socket.on("close", () => finish(false))
+    socket.on("error", () => finish(false))
+  })
+}
+
 describe("Claude host daemon", () => {
   it("requires the bearer token and reports health", async () => {
     const { daemon } = await daemonFor()
@@ -74,6 +99,33 @@ describe("Claude host daemon", () => {
     expect(payload.ok).toBe(true)
     expect(payload.version).toBe("test")
     expect(payload.projects).toHaveLength(1)
+  })
+
+  it("keeps serving when a request fails outside the route try", async () => {
+    const { daemon } = await daemonFor()
+    const unhandled: string[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(String(reason))
+    }
+    process.on("unhandledRejection", onUnhandled)
+    try {
+      const malformed = await rawRequest(
+        daemon.port,
+        "GET http://[::1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer test-token\r\nConnection: close\r\n\r\n",
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(unhandled).toEqual([])
+      expect(malformed.timedOut).toBe(false)
+      expect(malformed.data).toContain("HTTP/1.1 500")
+
+      const health = await fetch(`${daemon.url}/health`, {
+        headers: { authorization: `Bearer ${daemon.token}` },
+      })
+      expect(health.status).toBe(200)
+      expect(((await health.json()) as any).ok).toBe(true)
+    } finally {
+      process.off("unhandledRejection", onUnhandled)
+    }
   })
 
   it("loads a global factory, injects it, and returns a closing-step reminder", async () => {
