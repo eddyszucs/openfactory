@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import path from "node:path"
 import { checkFactoryLibrary, renderCheckResult } from "./core/check.js"
+import { sanitizeTerminal } from "./core/text.js"
 
 interface ParsedArgs {
   command?: string
@@ -36,17 +37,17 @@ function usage(): string {
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2))
   if (!args.command || args.command === "help" || args.command === "--help") {
-    console.log(usage())
+    console.log(sanitizeTerminal(usage()))
     return args.command ? 0 : 2
   }
   if (args.command !== "check") {
-    console.error(`unknown command: ${args.command}\n\n${usage()}`)
+    console.error(sanitizeTerminal(`unknown command: ${args.command}\n\n${usage()}`))
     return 2
   }
   const directory = path.resolve(args.directory ?? path.join(".agents", "factories"))
   const result = await checkFactoryLibrary(directory)
-  if (args.json) console.log(JSON.stringify(result, null, 2))
-  else console.log(renderCheckResult(result))
+  if (args.json) console.log(sanitizeTerminal(JSON.stringify(result, null, 2)))
+  else console.log(sanitizeTerminal(renderCheckResult(result)))
   const errors = result.findings.filter((finding) => finding.level === "error").length
   const warnings = result.findings.filter((finding) => finding.level === "warning").length
   if (errors > 0) return 1
@@ -59,6 +60,6 @@ main()
     process.exitCode = code
   })
   .catch((error) => {
-    console.error(`openfactories check failed: ${String(error)}`)
+    console.error(sanitizeTerminal(`openfactories check failed: ${String(error)}`))
     process.exitCode = 1
   })

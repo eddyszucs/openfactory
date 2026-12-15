@@ -4,6 +4,7 @@ import { parse as parseYaml } from "yaml"
 import { parseFactory } from "./factory/parse.js"
 import { parseJsonc } from "./jsonc.js"
 import { replayDraft } from "./metafactory/metafactory.js"
+import { sanitizeTerminal } from "./text.js"
 import { parseTraceJsonl } from "./trace/trace.js"
 import type { Factory, FactoryLayer, LintFinding, RepoConfig } from "./types.js"
 
@@ -214,7 +215,7 @@ export function renderCheckResult(result: CheckResult): string {
   ]
   if (result.findings.length === 0) {
     lines.push("OK: lint and replay passed.")
-    return lines.join("\n")
+    return sanitizeTerminal(lines.join("\n"))
   }
   for (const finding of result.findings) {
     const where = finding.file ? ` [${finding.file}]` : ""
@@ -225,5 +226,5 @@ export function renderCheckResult(result: CheckResult): string {
       ? "OK with warnings."
       : `${result.findings.filter((finding) => finding.level === "error").length} error(s).`,
   )
-  return lines.join("\n")
+  return sanitizeTerminal(lines.join("\n"))
 }

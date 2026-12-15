@@ -2,7 +2,7 @@ import { parse as parseYaml } from "yaml"
 import { contentHash } from "../hash.js"
 import { isMachineAbsolutePath } from "../paths.js"
 import { compilePattern, MAX_PATTERN_LENGTH } from "../regex.js"
-import { estimateTokens } from "../text.js"
+import { estimateTokens, sanitizeTerminal } from "../text.js"
 import { redactSecrets } from "../redact.js"
 import type {
   ClosingStep,
@@ -720,6 +720,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   }
 
   const valid = !findings.some((finding) => finding.level === "error")
+  const lint = findings.map((finding) => ({ ...finding, message: sanitizeTerminal(finding.message) }))
 
   return {
     id: input.id,
@@ -740,7 +741,7 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     requires,
     budget,
     steps,
-    lint: findings,
+    lint,
     valid,
     trusted: input.layer !== "repo",
     usable: valid && input.layer !== "repo",
