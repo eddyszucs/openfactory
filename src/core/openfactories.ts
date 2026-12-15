@@ -82,6 +82,15 @@ interface ToolResult {
 
 const TRUST_KEY = "trust"
 
+// Stored evidence is bounded by entry count and by the size/redaction of its
+// free-text fields. Keep the count cap at 1500; cap each output/prompt/command
+// field at 64_000 characters (redact() adds a short omission marker) and mask
+// credential-shaped strings with redact(). This changes what a closing `verify`
+// predicate can observe: matches only after the cap, or only inside a redacted
+// secret, are intentionally not observed.
+const EVIDENCE_MAX_ENTRIES = 1500
+const EVIDENCE_MAX_TEXT = 64_000
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -329,6 +338,39 @@ export class Openfactories {
     }
   }
 
+  private sanitizeEvidenceText(value: string): string {
+    return redact(value, { home: this.host.home, maxOutput: EVIDENCE_MAX_TEXT })
+  }
+
+  /** Build the bounded, redacted clone stored as evidence without mutating the host event. */
+  private sanitizeEvidenceEvent(event: Observed): Observed {
+    switch (event.kind) {
+      case "prompt":
+        return { ...event, text: this.sanitizeEvidenceText(event.text) }
+      case "tool":
+        return event.output === undefined
+          ? { ...event }
+          : { ...event, output: this.sanitizeEvidenceText(event.output) }
+      case "shell":
+        return {
+          ...event,
+          command: this.sanitizeEvidenceText(event.command),
+          cwd: this.sanitizeEvidenceText(event.cwd),
+        }
+      case "result":
+        return {
+          ...event,
+          command: this.sanitizeEvidenceText(event.command),
+          output: this.sanitizeEvidenceText(event.output),
+        }
+      case "vcs":
+      case "turn":
+        return { ...event }
+      case "factory":
+        return event.detail === undefined ? { ...event } : { ...event, detail: this.sanitizeEvidenceText(event.detail) }
+    }
+  }
+
   private recordEvidence(
     sessionID: string,
     event: Observed,
@@ -336,8 +378,8 @@ export class Openfactories {
     meta?: { delegated?: boolean; childSessionID?: string },
   ): void {
     const list = this.evidence.get(sessionID) ?? []
-    list.push({ at, event, ...meta })
-    if (list.length > 1500) list.splice(0, list.length - 1500)
+    list.push({ at, event: this.sanitizeEvidenceEvent(event), ...meta })
+    if (list.length > EVIDENCE_MAX_ENTRIES) list.splice(0, list.length - EVIDENCE_MAX_ENTRIES)
     this.evidence.set(sessionID, list)
   }
 
