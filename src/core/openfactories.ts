@@ -7,14 +7,12 @@ import {
   addCandidate,
   applyCompaction,
   closeRun,
-  createLedger,
   consumeOnce,
   currentStepNumber,
   injectedRuns,
   markCompacted,
   markEngaged,
   markInjected,
-  migrateLedger,
   missingClosing,
   nextStep,
   onceConsumed,
@@ -29,6 +27,8 @@ import {
   skipStep,
   totalStepCount,
 } from "./ledger/ledger.js"
+import { loadLedger, saveLedger } from "./ledger/persistence.js"
+import { createEventHandlers } from "./event-dispatch.js"
 import { evaluateRun, reminderText, reportComplete, reportIncomplete, stopCheck, type TimedObserved } from "./ledger/closing.js"
 import { explainIntent } from "./triggers/intent.js"
 import { evaluateAny, evaluatePredicate, describePredicate, type PredicateContext } from "./triggers/state.js"
@@ -80,8 +80,6 @@ interface ToolResult {
   isError?: boolean
 }
 
-type EventHandler = (ledger: SessionLedger, event: Observed) => Promise<void>
-
 const TRUST_KEY = "trust"
 const TRUST_VERSION_KEY = "$version"
 const TRUST_STORE_VERSION = 1
@@ -122,27 +120,10 @@ export class Openfactories {
   private initialized = false
   private initializing: Promise<void> | undefined
   private mining: { sessionID: string; trace: ReturnType<TraceStore["get"]>; activeScopes: string[] } | undefined
-  private readonly eventHandlers: Record<Observed["kind"], EventHandler> = {
-    prompt: async (ledger, event) => {
-      if (event.kind === "prompt") await this.handlePrompt(ledger, event)
-    },
-    tool: async (ledger, event) => {
-      if (event.kind === "tool" && event.phase === "before") await this.processEvent(ledger, event)
-    },
-    shell: (ledger, event) => this.processEvent(ledger, event),
-    result: (ledger, event) => this.processEvent(ledger, event),
-    vcs: (ledger, event) => this.processEvent(ledger, event),
-    turn: async (ledger, event) => {
-      if (event.kind !== "turn") return
-      if (event.phase === "start") {
-        ledger.turn = (ledger.turn ?? 0) + 1
-        ledger.lastInterrupted = false
-      } else if (event.outcome === "interrupted" || event.outcome === "failed") {
-        ledger.lastInterrupted = true
-      }
-    },
-    factory: async () => {},
-  }
+  private readonly eventHandlers = createEventHandlers({
+    handlePrompt: (ledger, event) => this.handlePrompt(ledger, event),
+    processEvent: (ledger, event) => this.processEvent(ledger, event),
+  })
 
   constructor(host: CoreHost, options: CoreOptions = {}) {
     this.host = host
@@ -336,57 +317,16 @@ export class Openfactories {
     return ancestor
   }
 
-  private storedLedgerDroppedRuns(stored: unknown, migrated: SessionLedger): boolean {
-    if (!isRecord(stored)) return true
-    const runsValue = Object.prototype.hasOwnProperty.call(stored, "runs") ? stored.runs : undefined
-    if (runsValue === undefined) return false
-    if (!isRecord(runsValue)) return true
-    const storedKeys = Object.keys(runsValue)
-    const migratedKeys = Object.keys(migrated.runs)
-    if (storedKeys.length !== migratedKeys.length) return true
-    return storedKeys.some((key) => !Object.prototype.hasOwnProperty.call(migrated.runs, key))
-  }
-
   private async ensureLedger(sessionID: string): Promise<SessionLedger> {
     const existing = this.ledgers.get(sessionID)
     if (existing) return existing
-    let ledger: SessionLedger = createLedger(sessionID)
-    try {
-      const stored = await this.host.storage.get(`ledger/${sessionID}`)
-      if (stored !== undefined) {
-        const migrated = migrateLedger(stored, sessionID)
-        const invalid = !migrated || this.storedLedgerDroppedRuns(stored, migrated)
-        if (migrated && !invalid) {
-          ledger = migrated
-        } else {
-          const backupKey = `ledger/${sessionID}.corrupt`
-          this.host.log(
-            "warn",
-            `cannot restore ledger for ${sessionID}; stored ledger is invalid or unsupported, starting fresh and preserving it under ${backupKey}`,
-            { sessionID, backupKey },
-          )
-          try {
-            await this.host.storage.set(backupKey, stored)
-          } catch (error) {
-            this.host.log("warn", `cannot back up corrupt ledger for ${sessionID}`, { error: String(error) })
-          }
-          ledger = createLedger(sessionID)
-        }
-      }
-    } catch (error) {
-      ledger = createLedger(sessionID)
-      this.host.log("warn", `cannot restore ledger for ${sessionID}; using memory`, { error: String(error) })
-    }
+    const ledger = await loadLedger(this.host, sessionID)
     this.ledgers.set(sessionID, ledger)
     return ledger
   }
 
   private async persist(ledger: SessionLedger): Promise<void> {
-    try {
-      await this.host.storage.set(`ledger/${ledger.sessionID}`, ledger)
-    } catch (error) {
-      this.host.log("warn", `cannot persist ledger for ${ledger.sessionID}`, { error: String(error) })
-    }
+    await saveLedger(this.host, ledger)
   }
 
   private sanitizeEvidenceText(value: string): string {
