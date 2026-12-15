@@ -567,11 +567,13 @@ export function createV2Plugin() {
                 const answers = Object.entries(answer)
                   .map(([key, value]) => `- ${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
                   .join("\n")
-                await ctx.session.prompt({
-                  sessionID: pending.sessionID,
-                  text: `The user answered the interview form. Do not repeat the questions; use these answers to write the factory.\n\n${pending.prompt}\n\nInterview answers:\n${answers || "(no answers)"}`,
-                  delivery: "steer",
-                  metadata: { openfactories: { origin: "plugin" } },
+                await safe("form reply", async () => {
+                  await ctx.session.prompt({
+                    sessionID: pending.sessionID,
+                    text: `The user answered the interview form. Do not repeat the questions; use these answers to write the factory.\n\n${pending.prompt}\n\nInterview answers:\n${answers || "(no answers)"}`,
+                    delivery: "steer",
+                    metadata: { openfactories: { origin: "plugin" } },
+                  })
                 })
               } else if (event.type === "form.cancelled" && data?.id) {
                 const pending = pendingForms.get(data.id)
