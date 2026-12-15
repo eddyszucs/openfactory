@@ -1,6 +1,11 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  generateClaudeEvents,
+  generatedEventsPath,
+  generatedEventsRelative,
+} from "./gen-claude-events.mjs"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const dist = path.join(root, "dist")
@@ -9,6 +14,46 @@ const target = path.join(root, "plugin", "hooks", "register.js")
 const pluginDist = path.join(root, "plugin", "dist")
 const pluginFactories = path.join(root, "plugin", "factories")
 const pluginSkills = path.join(root, "plugin", "skills")
+
+// The Claude event builders are generated from the core Observed union. Fail
+// the build when core types change without regenerating them.
+const { source: expectedEvents, kinds: coreKinds } = generateClaudeEvents()
+let currentEvents
+try {
+  currentEvents = await fs.readFile(generatedEventsPath, "utf8")
+} catch {
+  throw new Error(
+    `${generatedEventsRelative} is missing; run \`node scripts/gen-claude-events.mjs\``,
+  )
+}
+if (currentEvents !== expectedEvents) {
+  throw new Error(
+    `${generatedEventsRelative} is out of date with src/core/types.ts; run \`node scripts/gen-claude-events.mjs\``,
+  )
+}
+if (/^\s*import\s+(?!type\b)/m.test(currentEvents)) {
+  throw new Error(`${generatedEventsRelative} must not contain runtime imports`)
+}
+const declaredKindsMatch = /export const OBSERVED_KINDS = (\[[^\]]*\]) as const/.exec(currentEvents)
+if (!declaredKindsMatch?.[1]) {
+  throw new Error(`${generatedEventsRelative} does not declare OBSERVED_KINDS`)
+}
+const declaredKinds = JSON.parse(declaredKindsMatch[1])
+const missingKinds = coreKinds.filter((kind) => !declaredKinds.includes(kind))
+if (missingKinds.length > 0) {
+  throw new Error(
+    `${generatedEventsRelative} is missing Observed kinds: ${missingKinds.join(", ")}; run \`node scripts/gen-claude-events.mjs\``,
+  )
+}
+const missingBuilders = coreKinds.filter((kind) => {
+  const name = kind.charAt(0).toUpperCase() + kind.slice(1)
+  return !new RegExp(`export function observed${name}\\(`).test(currentEvents)
+})
+if (missingBuilders.length > 0) {
+  throw new Error(
+    `${generatedEventsRelative} is missing Observed builders: ${missingBuilders.join(", ")}; run \`node scripts/gen-claude-events.mjs\``,
+  )
+}
 
 const code = await fs.readFile(source, "utf8")
 if (/^\s*import\s/m.test(code)) {

@@ -12,9 +12,20 @@
  * a prompt section.
  */
 
+import type { Observed } from "../../core/types.js"
+
 type ModApi = any
 type ModEvent = any
 type ModNext = any
+
+/**
+ * Type-check an `Observed` event body against the core union without adding a
+ * runtime import. The type-only import and this parameter are erased from the
+ * built hooks module.
+ */
+function observed(event: Observed): Observed {
+  return event
+}
 
 export type Transport = (path: string, body: Record<string, unknown>) => Promise<any>
 
@@ -768,7 +779,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "tool",
           sessionID,
           callID,
@@ -776,12 +787,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
           phase: "before",
           paths,
           input,
-        },
+        }),
         $,
         state,
       )
       if (isShell && command) {
-        await callHost("/event", { kind: "shell", sessionID, callID, command, cwd }, $, state)
+        await callHost("/event", observed({ kind: "shell", sessionID, callID, command, cwd }), $, state)
       }
     } catch {
       // Evidence is best effort; the tool must still run.
@@ -794,7 +805,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          {
+          observed({
             kind: "tool",
             sessionID,
             callID,
@@ -803,7 +814,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
             status: "error",
             paths,
             output: String((error as Error)?.message ?? error),
-          },
+          }),
           $,
           state,
         )
@@ -820,7 +831,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "tool",
           sessionID,
           callID,
@@ -830,14 +841,14 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
           paths,
           output,
           metadata: limitedMetadata(result?.result),
-        },
+        }),
         $,
         state,
       )
       if (isShell && command) {
         await callHost(
           "/event",
-          { kind: "result", sessionID, callID, command, exit: resultExit(result, status), output },
+          observed({ kind: "result", sessionID, callID, command, exit: resultExit(result, status), output }),
           $,
           state,
         )
@@ -876,12 +887,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "prompt",
           sessionID,
           text: String(event.text ?? ""),
           origin,
-        },
+        }),
         $,
         state,
       )
@@ -993,13 +1004,13 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     try {
       await callHost(
         "/event",
-        {
+        observed({
           kind: "factory",
           sessionID,
           factoryID: String(event.subagentType ?? event.agent ?? "agent"),
           action: "spawn",
           detail: truncate(String(event.description ?? event.prompt ?? ""), 4_000),
-        },
+        }),
         $,
         state,
       )
@@ -1018,7 +1029,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       markDirty(state, rawSessionID)
     }
     try {
-      await callHost("/event", { kind: "turn", sessionID, phase: "start" }, $, state)
+      await callHost("/event", observed({ kind: "turn", sessionID, phase: "start" }), $, state)
     } catch {
       // The turn continues without the core's counter.
     }
@@ -1035,12 +1046,12 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          {
+          observed({
             kind: "turn",
             sessionID,
             phase: "end",
             ...(event.isAborted === true || event.reason === "aborted" ? { outcome: "interrupted" } : {}),
-          },
+          }),
           $,
           state,
         )
@@ -1054,7 +1065,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
       try {
         await callHost(
           "/event",
-          { kind: "turn", sessionID: rawSessionID, phase: "end", outcome: "interrupted" },
+          observed({ kind: "turn", sessionID: rawSessionID, phase: "end", outcome: "interrupted" }),
           $,
           state,
         )
@@ -1065,7 +1076,7 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
     }
 
     try {
-      await callHost("/event", { kind: "turn", sessionID: rawSessionID, phase: "end" }, $, state)
+      await callHost("/event", observed({ kind: "turn", sessionID: rawSessionID, phase: "end" }), $, state)
     } catch {
       // The stop check below is the important call.
     }
