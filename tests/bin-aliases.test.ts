@@ -34,7 +34,9 @@ describe("published daemon bin aliases", () => {
     const sourcePath = path.join(repoRoot, "src", "bin", "openfactories-claude-host.ts")
     expect(existsSync(sourcePath), `${sourcePath} should exist`).toBe(true)
     const source = readFileSync(sourcePath, "utf8")
-    expect(source).toMatch(/import\s*\{\s*runDaemonCli\s*\}\s*from\s*"\.\.\/adapters\/host\/daemon-main\.js"/)
+    expect(source).toMatch(
+      /import\s*\{\s*runDaemonCli\s*\}\s*from\s*"\.\.\/adapters\/host\/daemon-main\.js"/,
+    )
     expect(source).toContain("runDaemonCli(process.argv.slice(2))")
     expect(source).toContain("process.exitCode")
     expect(source).toContain("process.stderr.write")

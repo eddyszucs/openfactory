@@ -292,9 +292,7 @@ for (const backend of backends) {
         const failingHost: CoreHost = {
           project: host.project,
           home: host.home,
-          ...(host.builtinFactoriesDir
-            ? { builtinFactoriesDir: host.builtinFactoriesDir }
-            : {}),
+          ...(host.builtinFactoriesDir ? { builtinFactoriesDir: host.builtinFactoriesDir } : {}),
           now: () => host.now(),
           log: (level, message, fields) => host.log(level, message, fields),
           storage: {

@@ -1,6 +1,5 @@
 import type { ChildProcess } from "node:child_process"
-import { writeFileSync } from "node:fs"
-import { promises as fs } from "node:fs"
+import { promises as fs, writeFileSync } from "node:fs"
 import http from "node:http"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
@@ -31,7 +30,10 @@ async function startHealthServer(): Promise<{ port: number; close: () => Promise
   if (!address || typeof address === "string") throw new Error("health server has no port")
   return {
     port: address.port,
-    close: () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
   }
 }
 
@@ -134,7 +136,9 @@ describe("Codex daemon discovery and lock", () => {
   it("resolves a normal fast request", async () => {
     const server = await startHealthServer()
     try {
-      const response = await requestJson(`http://127.0.0.1:${server.port}/health`, { timeoutMs: 1_000 })
+      const response = await requestJson(`http://127.0.0.1:${server.port}/health`, {
+        timeoutMs: 1_000,
+      })
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ ok: true })
     } finally {
@@ -167,7 +171,9 @@ describe("Codex daemon discovery and lock", () => {
       ).rejects.toThrow(/timed out/i)
       expect(Date.now() - started).toBeLessThan(1_000)
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      )
     }
   })
 })

@@ -43,7 +43,9 @@ describe("regex length safety", () => {
     expect(factory.valid).toBe(true)
     expect(factory.lint.filter((finding) => finding.level === "error")).toEqual([])
     expect(
-      factory.lint.some((finding) => finding.level === "warning" && finding.rule === "pattern-length"),
+      factory.lint.some(
+        (finding) => finding.level === "warning" && finding.rule === "pattern-length",
+      ),
     ).toBe(true)
   })
 
@@ -60,7 +62,9 @@ describe("regex length safety", () => {
     expect(factory.valid).toBe(true)
     expect(factory.lint.filter((finding) => finding.level === "error")).toEqual([])
     expect(
-      factory.lint.some((finding) => finding.level === "warning" && finding.rule === "pattern-length"),
+      factory.lint.some(
+        (finding) => finding.level === "warning" && finding.rule === "pattern-length",
+      ),
     ).toBe(true)
   })
 
@@ -79,7 +83,9 @@ describe("regex length safety", () => {
     expect(factory.valid).toBe(true)
     expect(factory.lint.filter((finding) => finding.level === "error")).toEqual([])
     expect(
-      factory.lint.some((finding) => finding.level === "warning" && finding.rule === "pattern-length"),
+      factory.lint.some(
+        (finding) => finding.level === "warning" && finding.rule === "pattern-length",
+      ),
     ).toBe(true)
   })
 

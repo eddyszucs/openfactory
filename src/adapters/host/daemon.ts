@@ -1,5 +1,5 @@
-import { promises as fs } from "node:fs"
 import { createHash, timingSafeEqual } from "node:crypto"
+import { promises as fs } from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -7,19 +7,19 @@ import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
 import { canonicalKey, isInside } from "../../core/paths.js"
 import { gitStatus } from "../../core/shell/shell.js"
-import { FACTORY_TOOLS, type CoreHost, type FactoryTool } from "../../core/types.js"
+import { type CoreHost, FACTORY_TOOLS, type FactoryTool } from "../../core/types.js"
+import { PACKAGE_VERSION } from "../../version.js"
 import {
-  MAX_BODY_BYTES,
   type CommandResponse,
   type HealthResponse,
   type InjectionResponse,
+  MAX_BODY_BYTES,
   type ToolResponse,
   type TurnEndResponse,
 } from "./protocol.js"
-import { createFileStorage, ensureStateDirectory } from "./storage.js"
 import { syncGeneratedSkills } from "./skills.js"
+import { createFileStorage, ensureStateDirectory } from "./storage.js"
 import { parseObserved } from "./validate.js"
-import { PACKAGE_VERSION } from "../../version.js"
 
 const STARTED_AT = Date.now()
 export const HOST_VERSION = PACKAGE_VERSION
@@ -30,7 +30,8 @@ const FACTORY_TOOL_ROUTES: Record<string, FactoryTool> = Object.fromEntries(
   FACTORY_TOOLS.map((tool) => [`/tool/${tool}`, tool]),
 )
 
-type Outbound = { kind: "prompt"; text: string; delivery: "steer" | "queue" } | { kind: "info"; text: string }
+type Outbound =
+  { kind: "prompt"; text: string; delivery: "steer" | "queue" } | { kind: "info"; text: string }
 
 export interface HostDaemonOptions {
   /** Project root. The canonical path is the trust key. */
@@ -73,7 +74,13 @@ function defaultLog(debug: boolean, file?: string): CoreHost["log"] {
     if (file) {
       void fs
         .mkdir(path.dirname(file), { recursive: true })
-        .then(() => fs.appendFile(file, `${JSON.stringify({ at: Date.now(), level, message, fields })}\n`, "utf8"))
+        .then(() =>
+          fs.appendFile(
+            file,
+            `${JSON.stringify({ at: Date.now(), level, message, fields })}\n`,
+            "utf8",
+          ),
+        )
         .catch(() => undefined)
     }
   }
@@ -202,18 +209,25 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   const debug = options.debug === true
   const log = options.log ?? defaultLog(debug, options.logFile)
   const home = options.home ?? os.homedir()
-  const projectHash = createHash("sha256").update(canonicalKey(root), "utf8").digest("hex").slice(0, 16)
+  const projectHash = createHash("sha256")
+    .update(canonicalKey(root), "utf8")
+    .digest("hex")
+    .slice(0, 16)
   const pointerRoot = path.join(root, ".claude", "openfactories")
   const stateRoot = path.join(home, ".config", "openfactories", "host", projectHash)
   await ensureStateDirectory(pointerRoot)
   await ensureStateDirectory(stateRoot)
   const legacyTrustPath = path.join(pointerRoot, "trust.json")
-  if (await fs.access(legacyTrustPath).then(() => true, () => false)) {
-    log(
-      "warn",
-      "legacy in-repo trust store is ignored; repository factories must be re-approved",
-      { path: legacyTrustPath, stateRoot },
+  if (
+    await fs.access(legacyTrustPath).then(
+      () => true,
+      () => false,
     )
+  ) {
+    log("warn", "legacy in-repo trust store is ignored; repository factories must be re-approved", {
+      path: legacyTrustPath,
+      stateRoot,
+    })
   }
 
   const outbox = new Map<string, Outbound[]>()
@@ -277,9 +291,13 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   const core = new Openfactories(host, {
     harnessName: "Claude Code",
     debug,
-    ...(typeof options.maxBlockTokens === "number" ? { maxBlockTokens: options.maxBlockTokens } : {}),
+    ...(typeof options.maxBlockTokens === "number"
+      ? { maxBlockTokens: options.maxBlockTokens }
+      : {}),
     ...(typeof options.maxReminders === "number" ? { maxReminders: options.maxReminders } : {}),
-    ...(typeof options.maxTraceEvents === "number" ? { maxTraceEvents: options.maxTraceEvents } : {}),
+    ...(typeof options.maxTraceEvents === "number"
+      ? { maxTraceEvents: options.maxTraceEvents }
+      : {}),
     ...(Array.isArray(options.samplePrompts) ? { samplePrompts: options.samplePrompts } : {}),
   })
   const syncSkills = async (): Promise<void> => {
@@ -322,7 +340,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           ok: true,
           pid: process.pid,
           version: options.version ?? HOST_VERSION,
-          projects: [canonical],
+          projects: [root],
           sessions: sessions.size,
           startedAt: STARTED_AT,
         }
@@ -389,7 +407,10 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
             return
           }
           if (sessionID.includes("#agent:")) {
-            sendJson(res, 400, { ok: false, error: "factory tools are not available in a child session" })
+            sendJson(res, 400, {
+              ok: false,
+              error: "factory tools are not available in a child session",
+            })
             return
           }
           track(sessionID, directory)
@@ -570,7 +591,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     port,
     token,
     pid: process.pid,
-    project: canonical,
+    project: root,
     startedAt: STARTED_AT,
     version: options.version ?? HOST_VERSION,
   })
@@ -615,7 +636,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     url: `http://127.0.0.1:${port}`,
     token,
     core,
-    projectRoot: canonical,
+    projectRoot: root,
     close,
   }
 }

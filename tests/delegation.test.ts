@@ -19,10 +19,13 @@ describe("subagent evidence", () => {
       })
       expect(core.getLedger("child")).toBeUndefined()
 
-      await core.factoryStep({ step: 4, status: "attested", note: "delegated diff reviewed" }, "parent")
+      await core.factoryStep(
+        { step: 4, status: "attested", note: "delegated diff reviewed" },
+        "parent",
+      )
       await core.turnEnd("parent")
       expect(host.prompts).toHaveLength(0)
-      expect(core.getLedger("parent")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("parent")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }
@@ -40,7 +43,13 @@ describe("subagent evidence", () => {
         }),
       )
       host.parents.set("child", "parent")
-      await core.handle({ kind: "prompt", sessionID: "child", messageID: "m1", text: "fix the bug", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "child",
+        messageID: "m1",
+        text: "fix the bug",
+        origin: "user",
+      })
       expect(core.getLedger("child")).toBeUndefined()
       expect(await core.contextInjection("child")).toBeNull()
     } finally {

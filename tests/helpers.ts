@@ -119,9 +119,7 @@ export async function workspace(): Promise<{
   return { root, home, builtin, host, core }
 }
 
-export async function cleanup(base: {
-  root: string
-}): Promise<void> {
+export async function cleanup(base: { root: string }): Promise<void> {
   const parent = path.dirname(base.root)
   await fs.rm(parent, { recursive: true, force: true }).catch(() => undefined)
 }
@@ -138,7 +136,11 @@ export async function writeGlobalFactory(home: string, id: string, text: string)
   await fs.writeFile(path.join(dir, "SKILL.md"), text, "utf8")
 }
 
-export async function writeBuiltinFactory(builtinRoot: string, id: string, text: string): Promise<void> {
+export async function writeBuiltinFactory(
+  builtinRoot: string,
+  id: string,
+  text: string,
+): Promise<void> {
   const dir = path.join(builtinRoot, id)
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, "SKILL.md"), text, "utf8")
@@ -181,7 +183,9 @@ export function factoryText(options: FactoryOptions = {}): string {
   const closing =
     options.closing ??
     '  openfactories/closing:\n    - step: 3\n      id: tests-green\n      verify: { on: shell.result, command: "(?i)npm test", exit: 0 }\n    - step: 4\n      id: diff-shown\n      attest: true\n'
-  const requires = options.requires ? `  openfactories/requires: ${JSON.stringify(options.requires)}\n` : ""
+  const requires = options.requires
+    ? `  openfactories/requires: ${JSON.stringify(options.requires)}\n`
+    : ""
   const triggerBlock = intent || state ? `  openfactories/triggers:\n${intent}${state}` : ""
   const steps = options.steps ?? "1. Read the code.\n2. Make the smallest change.\n"
   const closingBody = options.closingBody ?? "3. Run the tests.\n4. Show the diff.\n"
@@ -207,5 +211,5 @@ ${closingBody}`
 export const explicitFactory = (options: FactoryOptions = {}): string =>
   factoryText({ intent: "", state: "", ...options })
 
-export { Openfactories }
 export type { CoreOptions, FactoryLayer }
+export { Openfactories }

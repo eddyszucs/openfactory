@@ -1,7 +1,7 @@
 import type { CommandResult } from "../../core/openfactories.js"
 import {
-  FACTORY_TOOLS,
   type ContextInjection,
+  FACTORY_TOOLS,
   type FactoryTool,
   type Observed,
 } from "../../core/types.js"

@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest"
 import { parseFactory } from "../src/core/factory/parse.js"
 import { evaluatePredicate } from "../src/core/triggers/state.js"
-import { OBSERVED_KINDS, PREDICATE_KINDS } from "../src/core/types.js"
 import type { Observed, Predicate } from "../src/core/types.js"
+import { OBSERVED_KINDS, PREDICATE_KINDS } from "../src/core/types.js"
 import { cleanup, factoryText, workspace, writeGlobalFactory } from "./helpers.js"
 
 const context = { projectRoot: "/repo", config: {} }
 
 describe("event kind registries", () => {
   it("exports the observed and predicate kinds", () => {
-    expect([...OBSERVED_KINDS]).toEqual(["prompt", "tool", "shell", "result", "vcs", "turn", "factory"])
+    expect([...OBSERVED_KINDS]).toEqual([
+      "prompt",
+      "tool",
+      "shell",
+      "result",
+      "vcs",
+      "turn",
+      "factory",
+    ])
     expect([...PREDICATE_KINDS]).toEqual(["tool", "shell", "shell.result", "vcs"])
   })
 
@@ -63,7 +71,7 @@ describe("event kind registries", () => {
         text: "please fix the bug",
         origin: "user",
       })
-      expect(core.getLedger("s1")?.runs.coding.mode).toBe("intent")
+      expect(core.getLedger("s1")?.runs.coding?.mode).toBe("intent")
 
       await core.handle({ kind: "turn", sessionID: "s1", phase: "start" })
       expect(core.getLedger("s1")?.turn).toBe(1)
@@ -94,7 +102,9 @@ describe("event kind registries", () => {
       fileText: factoryText({ state: "    state:\n      - id: future\n        on: future-kind\n" }),
     })
     expect(unknown.valid).toBe(false)
-    expect(unknown.lint.some((finding) => finding.level === "error" && finding.rule === "trigger-on")).toBe(true)
+    expect(
+      unknown.lint.some((finding) => finding.level === "error" && finding.rule === "trigger-on"),
+    ).toBe(true)
 
     const state = [
       "    state:\n",

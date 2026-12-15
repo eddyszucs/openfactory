@@ -1,6 +1,6 @@
 import { compilePattern } from "../regex.js"
-import type { IntentRule } from "../types.js"
 import { oneLine } from "../text.js"
+import type { IntentRule } from "../types.js"
 
 export interface IntentMatch {
   rule: string
@@ -71,7 +71,8 @@ function isTokenCode(code: number): boolean {
     (code >= 48 && code <= 57) ||
     (code >= 65 && code <= 90) ||
     (code >= 97 && code <= 122) ||
-    code === 39
+    code === 39 ||
+    code === 0x2019
   )
 }
 
@@ -87,7 +88,12 @@ function negatedAt(text: string, offset: number): boolean {
     if (isTokenCode(text.charCodeAt(index))) {
       const end = index + 1
       while (index >= 0 && isTokenCode(text.charCodeAt(index))) index -= 1
-      tokens.push(text.slice(index + 1, end).toLowerCase().replaceAll("\u2019", "'"))
+      tokens.push(
+        text
+          .slice(index + 1, end)
+          .toLowerCase()
+          .replaceAll("\u2019", "'"),
+      )
     } else {
       index -= 1
     }
@@ -100,17 +106,38 @@ function negatedAt(text: string, offset: number): boolean {
   return /\bno need to\b/.test(tokens.join(" "))
 }
 
+function foldCase(value: string): string {
+  let output = ""
+  for (const character of value) output += character.toLowerCase()
+  return output
+}
+
+/** Lowercase text while keeping each folded code unit mapped to its original offset. */
+function foldWithOffsets(text: string): { folded: string; offsets: number[] } {
+  let folded = ""
+  const offsets: number[] = []
+  let index = 0
+  for (const character of text) {
+    const part = character.toLowerCase()
+    for (let offset = 0; offset < part.length; offset += 1) offsets.push(index)
+    folded += part
+    index += character.length
+  }
+  return { folded, offsets }
+}
+
 function phraseOccurrence(phrase: string, text: string, negationWindow: boolean): Signal {
-  const needle = phrase.toLowerCase()
-  const haystack = text.toLowerCase()
+  const needle = foldCase(phrase)
   if (needle.length === 0) {
     return { matched: false, detail: "empty phrase", matchedText: "", offset: -1 }
   }
+  const { folded: haystack, offsets } = foldWithOffsets(text)
   let from = 0
   let first = -1
   while (from <= haystack.length) {
-    const offset = haystack.indexOf(needle, from)
-    if (offset === -1) break
+    const located = haystack.indexOf(needle, from)
+    if (located === -1) break
+    const offset = offsets[located] ?? text.length
     if (first === -1) first = offset
     if (!negationWindow || !negatedAt(text, offset)) {
       return {
@@ -120,7 +147,7 @@ function phraseOccurrence(phrase: string, text: string, negationWindow: boolean)
         offset,
       }
     }
-    from = offset + Math.max(needle.length, 1)
+    from = located + Math.max(needle.length, 1)
   }
   if (first !== -1) {
     return {
@@ -136,7 +163,8 @@ function phraseOccurrence(phrase: string, text: string, negationWindow: boolean)
 
 function regexOccurrence(pattern: string, text: string, negationWindow: boolean): Signal {
   const compiled = compilePattern(pattern)
-  if ("error" in compiled) return { matched: false, detail: `invalid regex ${pattern}`, matchedText: "", offset: -1 }
+  if ("error" in compiled)
+    return { matched: false, detail: `invalid regex ${pattern}`, matchedText: "", offset: -1 }
   const base = compiled.regex
   const flags = base.flags.includes("g") ? base.flags : `${base.flags}g`
   const global = new RegExp(base.source, flags)
@@ -208,12 +236,15 @@ export function explainIntent(rules: readonly IntentRule[], fullText: string): I
 
     const negationWindow = rule.negationWindow !== false
     const signals: Signal[] = []
-    for (const phrase of rule.phrases ?? []) signals.push(phraseOccurrence(phrase, text, negationWindow))
+    for (const phrase of rule.phrases ?? [])
+      signals.push(phraseOccurrence(phrase, text, negationWindow))
     if (rule.regex) signals.push(regexOccurrence(rule.regex, text, negationWindow))
     if (signals.length === 0) continue
 
     const all = rule.match === "all"
-    const matched = all ? signals.every((signal) => signal.matched) : signals.some((signal) => signal.matched)
+    const matched = all
+      ? signals.every((signal) => signal.matched)
+      : signals.some((signal) => signal.matched)
     if (!matched) {
       for (const signal of signals) {
         if (!signal.suppressed) continue

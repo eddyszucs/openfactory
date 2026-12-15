@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest"
 import { parseFactory } from "../src/core/factory/parse.js"
-import { activateRun, createLedger, markInjected } from "../src/core/ledger/ledger.js"
 import { neutralizeFence, renderEnvelope, renderInjection } from "../src/core/inject/render.js"
+import { activateRun, createLedger, markInjected } from "../src/core/ledger/ledger.js"
 import type { Factory, Run, Stage } from "../src/core/types.js"
 import { explicitFactory } from "./helpers.js"
 
 const source = (id: string) => ({ path: `/tmp/${id}/SKILL.md`, directory: `/tmp/${id}` })
 
-function makeFactory(id: string, stage: Stage, body = "Body.", engaged = true, scope = id): { factory: Factory; run: Run } {
+function makeFactory(
+  id: string,
+  stage: Stage,
+  body = "Body.",
+  engaged = true,
+  scope = id,
+): { factory: Factory; run: Run } {
   const factory = parseFactory({
     id,
     layer: "global",
@@ -85,7 +91,9 @@ describe("injection envelope", () => {
       { id: "coding", stage: "work" },
     ])
     const result = renderInjection(runs, { maxTokens: 100_000 })
-    expect(result.text.indexOf('<factory id="coding"')).toBeLessThan(result.text.indexOf('<factory id="git-publish"'))
+    expect(result.text.indexOf('<factory id="coding"')).toBeLessThan(
+      result.text.indexOf('<factory id="git-publish"'),
+    )
   })
 
   it("marks the current step in a full body", () => {

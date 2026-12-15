@@ -74,13 +74,21 @@ describe("explicit mode", () => {
   it("closes a same-scope run as superseded on an explicit load", async () => {
     const { root, home, core } = await workspace()
     try {
-      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding", scope: "code-style" }))
-      await writeGlobalFactory(home, "style", explicitFactory({ name: "Style", scope: "code-style" }))
+      await writeGlobalFactory(
+        home,
+        "coding",
+        explicitFactory({ name: "Coding", scope: "code-style" }),
+      )
+      await writeGlobalFactory(
+        home,
+        "style",
+        explicitFactory({ name: "Style", scope: "code-style" }),
+      )
       await core.command("coding", "s1")
       await core.command("style", "s1")
       const ledger = core.getLedger("s1")
-      expect(ledger?.runs.coding.outcome).toBe("superseded")
-      expect(ledger?.runs.style.state).toBe("pending")
+      expect(ledger?.runs.coding?.outcome).toBe("superseded")
+      expect(ledger?.runs.style?.state).toBe("pending")
     } finally {
       await cleanup({ root })
     }
@@ -110,10 +118,10 @@ describe("intent mode", () => {
       await core.handle(event)
       const ledger = core.getLedger("s1")
       expect(Object.keys(ledger?.runs ?? {})).toEqual(["coding"])
-      expect(ledger?.runs.coding.mode).toBe("intent")
-      expect(ledger?.runs.coding.engaged).toBe(true)
+      expect(ledger?.runs.coding?.mode).toBe("intent")
+      expect(ledger?.runs.coding?.engaged).toBe(true)
       await core.contextInjection("s1")
-      expect(ledger?.runs.coding.injections).toBe(1)
+      expect(ledger?.runs.coding?.injections).toBe(1)
     } finally {
       await cleanup({ root })
     }
@@ -122,8 +130,18 @@ describe("intent mode", () => {
   it("logs why a prompt matched nothing", async () => {
     const { root, home, host, core } = await workspace()
     try {
-      await writeGlobalFactory(home, "coding", factoryText({ intent: '    intent:\n      - phrases: ["deploy"]\n' }))
-      await core.handle({ kind: "prompt", sessionID: "s1", messageID: "m1", text: "explain this function", origin: "user" })
+      await writeGlobalFactory(
+        home,
+        "coding",
+        factoryText({ intent: '    intent:\n      - phrases: ["deploy"]\n' }),
+      )
+      await core.handle({
+        kind: "prompt",
+        sessionID: "s1",
+        messageID: "m1",
+        text: "explain this function",
+        origin: "user",
+      })
       expect(core.getLedger("s1")?.runs.coding).toBeUndefined()
       expect(host.logs.some((entry) => entry.message.includes("matched no factory"))).toBe(true)
     } finally {
@@ -201,8 +219,8 @@ describe("state mode", () => {
         paths: ["src/index.ts"],
       })
       const ledger = core.getLedger("s1")
-      expect(ledger?.runs.coding.state).toBe("closed")
-      expect(ledger?.runs.coding.outcome).toBe("abandoned")
+      expect(ledger?.runs.coding?.state).toBe("closed")
+      expect(ledger?.runs.coding?.outcome).toBe("abandoned")
       expect(ledger?.candidates.some((candidate) => candidate.id === "coding")).toBe(true)
     } finally {
       await cleanup({ root })
@@ -212,8 +230,16 @@ describe("state mode", () => {
   it("does not co-activate two factories with the same scope", async () => {
     const { root, home, core } = await workspace()
     try {
-      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding", scope: "code-style" }))
-      await writeGlobalFactory(home, "style", factoryText({ name: "Style", scope: "code-style", intent: "" }))
+      await writeGlobalFactory(
+        home,
+        "coding",
+        explicitFactory({ name: "Coding", scope: "code-style" }),
+      )
+      await writeGlobalFactory(
+        home,
+        "style",
+        factoryText({ name: "Style", scope: "code-style", intent: "" }),
+      )
       await core.command("coding", "s1")
       await core.handle({
         kind: "tool",
@@ -225,9 +251,13 @@ describe("state mode", () => {
       })
       const ledger = core.getLedger("s1")
       expect(ledger?.runs.style).toBeUndefined()
-      expect(ledger?.candidates.some((candidate) => candidate.id === "style" && candidate.scope === "code-style")).toBe(true)
+      expect(
+        ledger?.candidates.some(
+          (candidate) => candidate.id === "style" && candidate.scope === "code-style",
+        ),
+      ).toBe(true)
       await core.command("style", "s1")
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("superseded")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("superseded")
     } finally {
       await cleanup({ root })
     }
@@ -238,8 +268,18 @@ describe("trust and usability", () => {
   it("never auto-injects an untrusted repo factory", async () => {
     const { root, core } = await workspace()
     try {
-      await writeRepoFactory(root, "coding", factoryText({ intent: '    intent:\n      - phrases: ["fix"]\n' }))
-      await core.handle({ kind: "prompt", sessionID: "s1", messageID: "m1", text: "fix it", origin: "user" })
+      await writeRepoFactory(
+        root,
+        "coding",
+        factoryText({ intent: '    intent:\n      - phrases: ["fix"]\n' }),
+      )
+      await core.handle({
+        kind: "prompt",
+        sessionID: "s1",
+        messageID: "m1",
+        text: "fix it",
+        origin: "user",
+      })
       expect(core.getLedger("s1")?.runs.coding).toBeUndefined()
       const listed = await core.command("list", "s1")
       expect(listed.output).toContain("UNTRUSTED")
@@ -284,7 +324,13 @@ describe("trust and usability", () => {
           intent: '    intent:\n      - phrases: ["commit"]\n',
         }),
       )
-      await core.handle({ kind: "prompt", sessionID: "s1", messageID: "m1", text: "commit this", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "s1",
+        messageID: "m1",
+        text: "commit this",
+        origin: "user",
+      })
       expect(core.getLedger("s1")?.runs["git-publish"]).toBeUndefined()
       expect(host.logs.some((entry) => entry.message.includes("unusable here"))).toBe(true)
     } finally {
@@ -299,7 +345,13 @@ describe("trust and usability", () => {
       await core.command("coding", "parent")
       host.children.add("child")
       expect(await core.contextInjection("child")).toBeNull()
-      await core.handle({ kind: "prompt", sessionID: "child", messageID: "m1", text: "fix", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "child",
+        messageID: "m1",
+        text: "fix",
+        origin: "user",
+      })
       expect(core.getLedger("child")?.runs.coding).toBeUndefined()
     } finally {
       await cleanup({ root })
@@ -329,7 +381,7 @@ describe("stop check", () => {
           name: "Git publish",
           scope: "vcs-publish",
           closing:
-            '  openfactories/closing:\n    - step: 3\n      id: pushed-or-explained\n      attest: true\n',
+            "  openfactories/closing:\n    - step: 3\n      id: pushed-or-explained\n      attest: true\n",
           closingBody: "3. Push or explain.\n",
         }),
       )
@@ -342,8 +394,8 @@ describe("stop check", () => {
       expect(host.prompts[0]!.text).toContain("tests-green")
       expect(host.prompts[0]!.text).toContain("pushed-or-explained")
       expect(host.prompts[0]!.text).toContain("at most 2")
-      expect(core.getLedger("s1")?.runs.coding.reminders).toBe(1)
-      expect(core.getLedger("s1")?.runs["git-publish"].reminders).toBe(1)
+      expect(core.getLedger("s1")?.runs.coding?.reminders).toBe(1)
+      expect(core.getLedger("s1")?.runs["git-publish"]?.reminders).toBe(1)
     } finally {
       await cleanup({ root })
     }
@@ -374,7 +426,7 @@ describe("stop check", () => {
       expect(attest.content).toContain("attested")
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(0)
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }
@@ -422,19 +474,21 @@ describe("stop check", () => {
       expect(host.prompts).toHaveLength(0)
       const ledger = core.getLedger("s1")
       expect(ledger?.lastInterrupted).toBe(false)
-      expect(ledger?.runs.coding.state).toBe("active")
-      expect(ledger?.runs.coding.outcome).toBeUndefined()
-      expect(ledger?.runs.coding.engaged).toBe(true)
-      expect(ledger?.runs.coding.reminders).toBe(0)
-      expect(host.logs.some((entry) => entry.message === "stop check skipped: interrupted turn")).toBe(true)
+      expect(ledger?.runs.coding?.state).toBe("active")
+      expect(ledger?.runs.coding?.outcome).toBeUndefined()
+      expect(ledger?.runs.coding?.engaged).toBe(true)
+      expect(ledger?.runs.coding?.reminders).toBe(0)
+      expect(
+        host.logs.some((entry) => entry.message === "stop check skipped: interrupted turn"),
+      ).toBe(true)
 
       host.advance(2_000)
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(1)
       const afterReminder = core.getLedger("s1")
-      expect(afterReminder?.runs.coding.reminders).toBe(1)
-      expect(afterReminder?.runs.coding.state).toBe("active")
-      expect(afterReminder?.runs.coding.outcome).toBeUndefined()
+      expect(afterReminder?.runs.coding?.reminders).toBe(1)
+      expect(afterReminder?.runs.coding?.state).toBe("active")
+      expect(afterReminder?.runs.coding?.outcome).toBeUndefined()
     } finally {
       await cleanup({ root })
     }
@@ -452,7 +506,7 @@ describe("stop check", () => {
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(0)
       expect(core.getLedger("s1")?.lastInterrupted).toBe(false)
-      expect(core.getLedger("s1")?.runs.coding.state).toBe("active")
+      expect(core.getLedger("s1")?.runs.coding?.state).toBe("active")
 
       host.advance(2_000)
       await core.turnEnd("s1")
@@ -502,7 +556,7 @@ describe("stop check", () => {
       })
       host.advance(2_000)
       await core.turnEnd("s1")
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }
@@ -519,7 +573,7 @@ describe("stop check", () => {
       host.advance(2_000)
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(2)
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("incomplete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("incomplete")
       expect(host.infos.some((entry) => entry.text.includes("incomplete"))).toBe(true)
     } finally {
       await cleanup({ root })
@@ -547,7 +601,13 @@ describe("stop check", () => {
             '  openfactories/engage:\n    - on: shell\n      command: "(?i)^git (add|commit|push|tag)"\n',
         }),
       )
-      await core.handle({ kind: "prompt", sessionID: "s1", messageID: "m1", text: "commit this", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "s1",
+        messageID: "m1",
+        text: "commit this",
+        origin: "user",
+      })
       await core.handle({
         kind: "tool",
         sessionID: "s1",
@@ -556,7 +616,7 @@ describe("stop check", () => {
         phase: "before",
         paths: ["src/index.ts"],
       })
-      expect(core.getLedger("s1")?.runs["git-publish"].engaged).toBe(false)
+      expect(core.getLedger("s1")?.runs["git-publish"]?.engaged).toBe(false)
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(1)
       expect(host.prompts[0]!.text).toContain("coding")
@@ -579,9 +639,9 @@ describe("stop check", () => {
       await core.command("skip coding 4 --reason diff already shown", "s1")
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(0)
-      expect(core.getLedger("s1")?.runs.coding.steps["3"]?.status).toBe("skipped")
-      expect(core.getLedger("s1")?.runs.coding.steps["4"]?.status).toBe("skipped")
-      expect(core.getLedger("s1")?.runs.coding.reminders).toBe(0)
+      expect(core.getLedger("s1")?.runs.coding?.steps["3"]?.status).toBe("skipped")
+      expect(core.getLedger("s1")?.runs.coding?.steps["4"]?.status).toBe("skipped")
+      expect(core.getLedger("s1")?.runs.coding?.reminders).toBe(0)
     } finally {
       await cleanup({ root })
     }
@@ -592,8 +652,16 @@ describe("factory tools", () => {
   it("rejects factory_step without an id when two factories are active", async () => {
     const { root, home, core } = await workspace()
     try {
-      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding", scope: "code-style" }))
-      await writeGlobalFactory(home, "git-publish", explicitFactory({ name: "Git publish", scope: "vcs-publish" }))
+      await writeGlobalFactory(
+        home,
+        "coding",
+        explicitFactory({ name: "Coding", scope: "code-style" }),
+      )
+      await writeGlobalFactory(
+        home,
+        "git-publish",
+        explicitFactory({ name: "Git publish", scope: "vcs-publish" }),
+      )
       await core.command("coding", "s1")
       await core.command("git-publish", "s1")
       const result = await core.factoryStep({ step: 1, status: "done" }, "s1")
@@ -612,7 +680,7 @@ describe("factory tools", () => {
       await core.command("coding", "s1")
       const result = await core.factoryStep({ step: 1, status: "done", note: "read" }, "s1")
       expect(result.isError).toBeUndefined()
-      expect(core.getLedger("s1")?.runs.coding.steps["1"]?.status).toBe("done")
+      expect(core.getLedger("s1")?.runs.coding?.steps["1"]?.status).toBe("done")
     } finally {
       await cleanup({ root })
     }
@@ -657,7 +725,7 @@ describe("session release", () => {
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(1)
       expect(host.prompts[0]!.text).toContain("tests-green")
-      expect(core.getLedger("s1")?.runs.coding.outcome).not.toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).not.toBe("complete")
 
       const restored = new Openfactories(host)
       await restored.initialize()
@@ -688,7 +756,10 @@ describe("prototype safety", () => {
       let stepConstructor: Awaited<ReturnType<typeof core.factoryStep>> | undefined
       let stepConstructorError: unknown
       try {
-        stepConstructor = await core.factoryStep({ factory: "constructor", step: 1, status: "done" }, "s1")
+        stepConstructor = await core.factoryStep(
+          { factory: "constructor", step: 1, status: "done" },
+          "s1",
+        )
       } catch (error) {
         stepConstructorError = error
       }
@@ -712,7 +783,8 @@ describe("prototype safety", () => {
       expect(({} as Record<string, unknown>).state).toBeUndefined()
       expect(({} as Record<string, unknown>).outcome).toBeUndefined()
       expect(({} as Record<string, unknown>).engaged).toBeUndefined()
-      expect(core.getLedger("s1")?.runs.coding.state).not.toBe("closed")
+      expect(core.getLedger("s1")?.runs.coding).toBeDefined()
+      expect(core.getLedger("s1")?.runs.coding?.state).not.toBe("closed")
 
       expect(stepProtoError).toBeUndefined()
       expect(stepProto).toEqual({

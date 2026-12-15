@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import entry from "../src/index.js"
@@ -95,7 +95,8 @@ describe("invariants", () => {
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(1)
       expect(host.prompts[0]?.text).toContain("tests-green")
-      expect(core.getLedger("s1")?.runs.coding.state).not.toBe("closed")
+      expect(core.getLedger("s1")?.runs.coding).toBeDefined()
+      expect(core.getLedger("s1")?.runs.coding?.state).not.toBe("closed")
 
       await core.handle({
         kind: "result",
@@ -108,7 +109,7 @@ describe("invariants", () => {
       await core.factoryStep({ step: 4, status: "attested", note: "diff shown" }, "s1")
       host.advance(2_000)
       await core.turnEnd("s1")
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }
@@ -123,7 +124,13 @@ describe("invariants", () => {
         explicitFactory({ intent: '    intent:\n      - phrases: ["fix the bug"]\n' }),
       )
       host.parents.set("child", "parent")
-      await core.handle({ kind: "prompt", sessionID: "child", messageID: "m1", text: "fix the bug", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "child",
+        messageID: "m1",
+        text: "fix the bug",
+        origin: "user",
+      })
       expect(core.getLedger("child")).toBeUndefined()
       expect(await core.contextInjection("child")).toBeNull()
     } finally {
@@ -161,7 +168,7 @@ describe("invariants", () => {
         paths: ["src/index.ts"],
       })
       const ledger = core.getLedger("s1")
-      expect(ledger?.runs.coding.state).toBe("closed")
+      expect(ledger?.runs.coding?.state).toBe("closed")
       expect(ledger?.candidates.some((candidate) => candidate.id === "coding")).toBe(true)
     } finally {
       await cleanup({ root })
@@ -179,7 +186,7 @@ describe("invariants", () => {
       host.advance(2_000)
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(2)
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("incomplete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("incomplete")
     } finally {
       await cleanup({ root })
     }

@@ -1,18 +1,12 @@
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { FactoryRegistry } from "../src/core/factory/registry.js"
 import { parseFactory } from "../src/core/factory/parse.js"
+import type { FactoryRegistry } from "../src/core/factory/registry.js"
 import { Openfactories } from "../src/core/openfactories.js"
 import { renderList } from "../src/core/render.js"
 import { evaluatePredicate } from "../src/core/triggers/state.js"
 import type { CoreHost, Observed, Predicate, RepoConfig } from "../src/core/types.js"
-import {
-  cleanup,
-  factoryText,
-  workspace,
-  writeGlobalFactory,
-  writeRepoConfig,
-} from "./helpers.js"
+import { cleanup, factoryText, workspace, writeGlobalFactory, writeRepoConfig } from "./helpers.js"
 
 const roots: string[] = []
 
@@ -66,8 +60,12 @@ describe("harness-neutral core", () => {
 
     // Default context still classifies the built-in edit/write tool names.
     const defaultEdit: Predicate = { on: "tool", tools: ["edit"] }
-    expect(evaluatePredicate(defaultEdit, { ...docs, tool: "edit" }, { projectRoot: "/repo", config })).toBeNull()
-    expect(evaluatePredicate(defaultEdit, { ...src, tool: "edit" }, { projectRoot: "/repo", config })).not.toBeNull()
+    expect(
+      evaluatePredicate(defaultEdit, { ...docs, tool: "edit" }, { projectRoot: "/repo", config }),
+    ).toBeNull()
+    expect(
+      evaluatePredicate(defaultEdit, { ...src, tool: "edit" }, { projectRoot: "/repo", config }),
+    ).not.toBeNull()
 
     // Full core path: a host-declared source tool is used for state triggers.
     const { root, home, host } = await workspace()
@@ -78,8 +76,7 @@ describe("harness-neutral core", () => {
       "edit-file",
       factoryText({
         intent: "",
-        state:
-          '    state:\n      - id: edit-file\n        on: tool\n        tools: [edit_file]\n',
+        state: "    state:\n      - id: edit-file\n        on: tool\n        tools: [edit_file]\n",
       }),
     )
     const customHost: CoreHost = Object.assign(host, { sourceTools: new Set(["edit_file"]) })

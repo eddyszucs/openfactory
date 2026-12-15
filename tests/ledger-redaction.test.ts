@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  cleanup,
-  explicitFactory,
-  factoryText,
-  workspace,
-  writeGlobalFactory,
-} from "./helpers.js"
+import { cleanup, explicitFactory, factoryText, workspace, writeGlobalFactory } from "./helpers.js"
 
 describe("ledger redaction", () => {
   it("redacts prompt-derived intent evidence in the persisted ledger", async () => {
@@ -61,11 +55,11 @@ describe("ledger redaction", () => {
       expect(attested.isError).toBeUndefined()
 
       const ledger = core.getLedger("s1")
-      expect(ledger?.runs.coding.steps["1"]?.status).toBe("done")
-      expect(ledger?.runs.coding.steps["2"]?.status).toBe("blocked")
-      expect(ledger?.runs.coding.steps["3"]?.status).toBe("skipped")
-      expect(ledger?.runs.coding.steps["3"]?.evidenceKind).toBe("skipped")
-      expect(ledger?.runs.coding.steps["4"]?.status).toBe("attested")
+      expect(ledger?.runs.coding?.steps["1"]?.status).toBe("done")
+      expect(ledger?.runs.coding?.steps["2"]?.status).toBe("blocked")
+      expect(ledger?.runs.coding?.steps["3"]?.status).toBe("skipped")
+      expect(ledger?.runs.coding?.steps["3"]?.evidenceKind).toBe("skipped")
+      expect(ledger?.runs.coding?.steps["4"]?.status).toBe("attested")
 
       const persisted = JSON.stringify(host.storageMap.get("ledger/s1"))
       const inMemory = JSON.stringify(ledger)
@@ -77,7 +71,7 @@ describe("ledger redaction", () => {
 
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(0)
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }

@@ -10,10 +10,10 @@ import { contentHash } from "../src/core/hash.js"
 import { Openfactories } from "../src/core/openfactories.js"
 import { canonicalKey } from "../src/core/paths.js"
 import {
-  TestHost,
   cleanup,
   explicitFactory,
   factoryText,
+  TestHost,
   workspace,
   writeRepoFactory,
 } from "./helpers.js"
@@ -59,7 +59,11 @@ describe("Codex hook policy", () => {
 
       expect(await adapter.handleHook("SessionStart", { ...base, source: "startup" })).toEqual({})
 
-      const load = await adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      const load = await adapter.handleTool(
+        "factory_command",
+        { args: "coding" },
+        { session: "s1" },
+      )
       expect(load.isError).not.toBe(true)
       expect(load.content).toContain("Continue with the coding factory")
 
@@ -67,7 +71,11 @@ describe("Codex hook policy", () => {
       expect(prompt.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
       expect(prompt.hookSpecificOutput?.hookEventName).toBe("UserPromptSubmit")
 
-      const step = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
+      const step = await adapter.handleTool(
+        "factory_step",
+        { step: 1, status: "done" },
+        { session: "s1" },
+      )
       expect(step.isError).not.toBe(true)
       expect(step.content).toContain("Recorded step 1")
 
@@ -142,19 +150,33 @@ describe("Codex hook policy", () => {
       })
       expect(inside.hookSpecificOutput?.additionalContext).toBeUndefined()
 
-      const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: "s1" })
+      const rejected = await adapter.handleTool(
+        "factory_step",
+        { step: 1, status: "done" },
+        { session: "s1" },
+      )
       expect(rejected.isError).toBe(true)
       expect(rejected.content).toContain("delegated Codex subagent")
-      const rejectedCommand = await adapter.handleTool("factory_command", { args: "list" }, { session: "s1" })
+      const rejectedCommand = await adapter.handleTool(
+        "factory_command",
+        { args: "list" },
+        { session: "s1" },
+      )
       expect(rejectedCommand.isError).toBe(true)
       expect(rejectedCommand.content).toContain("delegated Codex subagent")
 
-      const childPrompt = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "child work" })
+      const childPrompt = await adapter.handleHook("UserPromptSubmit", {
+        ...base,
+        prompt: "child work",
+      })
       expect(childPrompt.hookSpecificOutput?.additionalContext).toBeUndefined()
       expect(context.core.getLedger("s1")?.turn).toBe(turnBefore)
 
       await adapter.handleHook("SubagentStop", base)
-      const after = await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "back to the parent" })
+      const after = await adapter.handleHook("UserPromptSubmit", {
+        ...base,
+        prompt: "back to the parent",
+      })
       expect(after.hookSpecificOutput?.additionalContext).toContain('<factory id="coding"')
     } finally {
       await cleanup(context)
@@ -200,7 +222,11 @@ describe("Codex hook policy", () => {
       expect(childPrompt.hookSpecificOutput?.additionalContext).toBeUndefined()
       expect(core.getLedger("s1")?.turn).toBe(turnBefore)
 
-      const rejected = await adapter.handleTool("factory_step", { step: 1, status: "done" }, { session: child })
+      const rejected = await adapter.handleTool(
+        "factory_step",
+        { step: 1, status: "done" },
+        { session: child },
+      )
       expect(rejected.isError).toBe(true)
 
       await adapter.handleHook("SubagentStop", {
@@ -290,7 +316,11 @@ describe("Codex hook policy", () => {
       expect(blockedSkip.isError).toBe(true)
       expect(blockedSkip.content).toContain("is a user action")
 
-      const blockedForget = await adapter.handleTool("factory_command", { args: "forget current" }, { session: "s1" })
+      const blockedForget = await adapter.handleTool(
+        "factory_command",
+        { args: "forget current" },
+        { session: "s1" },
+      )
       expect(blockedForget.isError).toBe(true)
 
       await adapter.handleHook("UserPromptSubmit", {
@@ -309,7 +339,11 @@ describe("Codex hook policy", () => {
         ...base,
         prompt: "Call the Openfactories `factory_command` tool with `args` set to:\n\npause coding",
       })
-      const paused = await adapter.handleTool("factory_command", { args: "pause coding" }, { session: "s1" })
+      const paused = await adapter.handleTool(
+        "factory_command",
+        { args: "pause coding" },
+        { session: "s1" },
+      )
       expect(paused.isError).not.toBe(true)
       expect(paused.content).toContain("Paused")
     } finally {
@@ -328,7 +362,11 @@ describe("Codex hook policy", () => {
       expect(core.getLedger("s1")).toBeDefined()
 
       await adapter.handleHook("UserPromptSubmit", { ...base, prompt: "/factory forget current" })
-      const forgotten = await adapter.handleTool("factory_command", { args: "forget current" }, { session: "s1" })
+      const forgotten = await adapter.handleTool(
+        "factory_command",
+        { args: "forget current" },
+        { session: "s1" },
+      )
       expect(forgotten.isError).not.toBe(true)
       expect(forgotten.content).toContain("Forgot the persisted ledger")
       expect(await host.storage.get("ledger/s1")).toBeUndefined()
@@ -375,7 +413,11 @@ describe("Codex hook policy", () => {
       const shown = await adapter.handleTool("factory_command", { args: "show" }, { session: "s1" })
       expect(shown.content).toContain("## Closing step checks")
 
-      const report = await adapter.handleTool("factory_command", { args: "report" }, { session: "s1" })
+      const report = await adapter.handleTool(
+        "factory_command",
+        { args: "report" },
+        { session: "s1" },
+      )
       expect(report.content).toContain("Shown to the user")
       const post = await adapter.handleHook("PostToolUse", {
         ...base,

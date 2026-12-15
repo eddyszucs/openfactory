@@ -1,11 +1,35 @@
-import type {
-  CommandResult,
-  FactoryShowInput,
-  FactoryStepInput,
-  Openfactories,
-} from "../../core/openfactories.js"
-import { FACTORY_TOOLS, type Observed, type SessionLedger } from "../../core/types.js"
+import type { FactoryShowInput, FactoryStepInput, Openfactories } from "../../core/openfactories.js"
+import { runFactoryCommand } from "./commands.js"
+import { contextOutput, injectionFingerprint } from "./hook-output.js"
 import {
+  asRecord,
+  commandCwd,
+  inputPaths,
+  isAgentTool,
+  isShellTool,
+  type Json,
+  normalizeEventName,
+  observedToolName,
+  pickBoolean,
+  pickString,
+  readAgentID,
+  readCommand,
+  readCwd,
+  readPromptText,
+  readSessionID,
+  readToolInput,
+  readToolName,
+  readToolResponse,
+  readToolUseID,
+  readTurnID,
+  responseExit,
+  responseIsError,
+  responseText,
+} from "./payload.js"
+import type { AdapterOptions, HookOutput, SessionResolution, ToolResult } from "./protocol.js"
+import {
+  type CodexSessionState,
+  type CodexState,
   childParentID,
   childSessionID,
   closeChildWindow,
@@ -15,357 +39,16 @@ import {
   rememberText,
   sessionFor,
   unregisterChild,
-  type CodexSessionState,
-  type CodexState,
 } from "./state.js"
+import { CODEX_TOOLS, ownToolName } from "./tools.js"
 
-export interface ToolResult {
-  content: string
-  isError?: boolean
-  /** Present when the host can offer an MCP elicitation form. */
-  form?: CommandResult["form"]
-}
-
-export interface HookOutput {
-  continue?: boolean
-  stopReason?: string
-  systemMessage?: string
-  suppressOutput?: boolean
-  decision?: "block"
-  reason?: string
-  hookSpecificOutput?: { hookEventName: string; additionalContext?: string }
-}
-
-export interface AdapterOptions {
-  /** Used when no Codex session has been observed yet, for example /factory list over MCP. */
-  defaultSessionID?: string
-  /** A pending PermissionRequest suppresses the stop check for this long. */
-  pendingInputTTLMs?: number
-}
-
-export interface SessionResolution {
-  sessionID?: string
-  error?: string
-}
-
-type Json = Record<string, unknown>
-
-const SHELL_TOOLS = new Set(["shell", "bash", "sh", "exec", "exec_command", "local_shell", "container.exec"])
-const USER_ONLY_COMMANDS = new Set([
-  "approve",
-  "revoke",
-  "skip",
-  "off",
-  "forget",
-  "export",
-  "pause",
-  "resume",
-  "new",
-  "mine",
-])
-const AGENT_TOOLS = new Set(["spawn_agent", "task", "agent", "delegate"])
-
-/**
- * Codex-local extension point: `factory_command` is exposed only by the Codex
- * adapter (MCP server and daemon `/mcp/<tool>` route). The other adapters
- * expose only the core `FACTORY_TOOLS`; broader exposure is a separate decision.
- */
-export const CODEX_TOOLS = [...FACTORY_TOOLS, "factory_command"] as const
-export type CodexTool = (typeof CODEX_TOOLS)[number]
-
-const OWN_TOOL = new RegExp(`(?:^|[.:/]|_{2,})(${CODEX_TOOLS.join("|")})$`, "i")
-const PATH_KEYS = ["filePath", "file_path", "path", "file", "files", "paths", "pattern"]
-
-function asRecord(value: unknown): Json | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : undefined
-}
-
-function pickString(source: Json, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const value = source[key]
-    if (typeof value === "string" && value.trim() !== "") return value
-  }
-  return undefined
-}
-
-function pickNumber(source: Json, keys: readonly string[]): number | undefined {
-  for (const key of keys) {
-    const value = source[key]
-    if (typeof value === "number" && Number.isFinite(value)) return value
-  }
-  return undefined
-}
-
-function pickBoolean(source: Json, keys: readonly string[]): boolean | undefined {
-  for (const key of keys) {
-    const value = source[key]
-    if (typeof value === "boolean") return value
-  }
-  return undefined
-}
-
-export function normalizeEventName(value: string): string {
-  return value
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toLowerCase()
-}
-
-export function readSessionID(payload: Json): string | undefined {
-  return pickString(payload, ["session_id", "sessionId", "conversation_id", "conversationId", "thread_id", "threadId"])
-}
-
-function readTurnID(payload: Json): string | undefined {
-  return pickString(payload, ["turn_id", "turnId", "request_id", "requestId"])
-}
-
-function readAgentID(payload: Json): string | undefined {
-  return pickString(payload, ["agent_id", "agentId"])
-}
+export { injectionFingerprint } from "./hook-output.js"
+export { normalizeEventName, readSessionID } from "./payload.js"
+export type { AdapterOptions, HookOutput, SessionResolution, ToolResult } from "./protocol.js"
+export { CODEX_TOOLS, type CodexTool, ownToolName } from "./tools.js"
 
 function isChildSessionID(sessionID: string): boolean {
   return childParentID(sessionID) !== undefined
-}
-
-function readCwd(payload: Json): string | undefined {
-  return pickString(payload, ["cwd", "working_directory", "workingDirectory", "workdir"])
-}
-
-function readPromptText(payload: Json): string {
-  const value = payload.prompt ?? payload.user_prompt ?? payload.userPrompt ?? payload.message ?? payload.text
-  if (typeof value === "string") return value
-  const record = asRecord(value)
-  if (record) {
-    return pickString(record, ["text", "content", "prompt", "message"]) ?? ""
-  }
-  if (Array.isArray(value)) {
-    return value
-      .map((part) => {
-        if (typeof part === "string") return part
-        const entry = asRecord(part)
-        return entry && typeof entry.text === "string" ? entry.text : ""
-      })
-      .filter(Boolean)
-      .join("\n")
-  }
-  return ""
-}
-
-function readToolName(payload: Json): string | undefined {
-  return pickString(payload, ["tool_name", "toolName", "tool"])
-}
-
-function readToolUseID(payload: Json, toolName: string): string {
-  return pickString(payload, ["tool_use_id", "toolUseId", "call_id", "callId", "id"]) ?? `call-${toolName}`
-}
-
-function readToolInput(payload: Json): unknown {
-  const value = payload.tool_input ?? payload.toolInput ?? payload.input ?? payload.arguments ?? payload.args
-  if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (parsed && typeof parsed === "object") return parsed
-    } catch {
-      // apply_patch can legitimately carry a plain string.
-    }
-  }
-  return value
-}
-
-function readToolResponse(payload: Json): unknown {
-  return (
-    payload.tool_response ??
-    payload.toolResponse ??
-    payload.result ??
-    payload.response ??
-    payload.output
-  )
-}
-
-function patchPaths(text: string): string[] {
-  const paths: string[] = []
-  const patterns = [
-    /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm,
-    /^\+\+\+ b\/(.+)$/gm,
-    /^--- a\/(.+)$/gm,
-    /^diff --git a\/(.+?) b\/(.+)$/gm,
-    /^Index: (.+)$/gm,
-  ]
-  for (const [index, pattern] of patterns.entries()) {
-    for (const match of text.matchAll(pattern)) {
-      const value = (index === 3 ? match[2] : match[1])?.trim()
-      if (value) paths.push(value.replace(/^[ab]\//, ""))
-    }
-  }
-  return paths
-}
-
-function collectStrings(value: unknown, output: string[]): void {
-  if (typeof value === "string") {
-    if (value.trim() !== "") output.push(value)
-    return
-  }
-  if (Array.isArray(value)) {
-    for (const entry of value) collectStrings(entry, output)
-    return
-  }
-  const record = asRecord(value)
-  if (!record) return
-  for (const key of PATH_KEYS) {
-    if (key in record) collectStrings(record[key], output)
-  }
-}
-
-function inputPaths(input: unknown): string[] {
-  if (typeof input === "string") return patchPaths(input)
-  const record = asRecord(input)
-  if (!record) return []
-  const values: string[] = []
-  collectStrings(record, values)
-  for (const key of ["patch", "input", "content", "diff"]) {
-    const value = record[key]
-    if (typeof value === "string") values.push(...patchPaths(value))
-  }
-  return [...new Set(values)]
-}
-
-function readCommand(input: unknown): string | undefined {
-  if (typeof input === "string") return input.trim() || undefined
-  const record = asRecord(input)
-  if (!record) return undefined
-  for (const key of ["command", "cmd", "argv"]) {
-    const value = record[key]
-    if (typeof value === "string" && value.trim() !== "") return value
-    if (Array.isArray(value)) {
-      const parts = value.filter((entry): entry is string => typeof entry === "string")
-      if (parts.length > 0) return parts.join(" ")
-    }
-  }
-  return undefined
-}
-
-function commandCwd(input: unknown): string | undefined {
-  const record = asRecord(input)
-  if (!record) return undefined
-  return pickString(record, ["cwd", "workdir", "working_directory", "workingDirectory"])
-}
-
-function contentText(value: unknown): string {
-  if (typeof value === "string") return value
-  if (Array.isArray(value)) {
-    return value
-      .map((part) => {
-        if (typeof part === "string") return part
-        const record = asRecord(part)
-        if (!record) return ""
-        return typeof record.text === "string" ? record.text : ""
-      })
-      .filter(Boolean)
-      .join("\n")
-  }
-  return ""
-}
-
-function responseText(value: unknown): string {
-  if (value === undefined || value === null) return ""
-  if (typeof value === "string") return value
-  const record = asRecord(value)
-  if (record) {
-    const parts: string[] = []
-    const stdout = contentText(record.stdout)
-    const stderr = contentText(record.stderr)
-    if (stdout) parts.push(stdout)
-    if (stderr) parts.push(stderr)
-    for (const key of ["output", "content", "text", "result", "message"]) {
-      const text = contentText(record[key])
-      if (text) parts.push(text)
-    }
-    if (parts.length > 0) return [...new Set(parts)].join("\n")
-    try {
-      return JSON.stringify(value).slice(0, 200_000)
-    } catch {
-      return ""
-    }
-  }
-  return String(value)
-}
-
-function responseExit(value: unknown, isError: boolean): number {
-  const record = asRecord(value)
-  if (record) {
-    const exit = pickNumber(record, ["exit_code", "exitCode", "exit", "code", "status_code"])
-    if (exit !== undefined) return exit
-    const metadata = asRecord(record.metadata)
-    if (metadata) {
-      const nested = pickNumber(metadata, ["exit_code", "exitCode", "exit", "code"])
-      if (nested !== undefined) return nested
-    }
-  }
-  return isError ? 1 : 0
-}
-
-function responseIsError(value: unknown): boolean {
-  const record = asRecord(value)
-  if (!record) return false
-  const explicit = pickBoolean(record, ["is_error", "isError", "is_error_result"])
-  if (explicit !== undefined) return explicit
-  const success = pickBoolean(record, ["success", "ok"])
-  if (success === false) return true
-  const error = record.error
-  if (error !== undefined && error !== null && error !== false && error !== "") return true
-  const status = pickString(record, ["status", "outcome"])
-  if (status && ["error", "failed", "failure"].includes(status.toLowerCase())) return true
-  const exit = pickNumber(record, ["exit_code", "exitCode", "exit", "code"])
-  return exit !== undefined && exit !== 0
-}
-
-function observedToolName(tool: string): string {
-  const lower = tool.toLowerCase()
-  if (SHELL_TOOLS.has(lower)) return "bash"
-  if (AGENT_TOOLS.has(lower)) return "task"
-  return tool
-}
-
-function isShellTool(tool: string): boolean {
-  return SHELL_TOOLS.has(tool.toLowerCase())
-}
-
-function isAgentTool(tool: string): boolean {
-  return AGENT_TOOLS.has(tool.toLowerCase())
-}
-
-export function ownToolName(tool: string): string | undefined {
-  const normalized = tool.replaceAll("\\", "/")
-  const match = OWN_TOOL.exec(normalized)
-  return match?.[1]?.toLowerCase()
-}
-
-/**
- * The daemon attaches the block only when the active set or a step changed. The
- * fingerprint deliberately excludes the injection counters, which change on
- * every contextInjection call.
- */
-export function injectionFingerprint(ledger: SessionLedger | undefined): string {
-  if (!ledger) return ""
-  const runs = Object.values(ledger.runs)
-    .filter((run) => run.state !== "closed" && run.state !== "paused")
-    .sort((left, right) => left.factory.id.localeCompare(right.factory.id))
-  if (runs.length === 0) return ""
-  return runs
-    .map((run) => {
-      const steps = Object.keys(run.steps)
-        .sort((left, right) => Number(left) - Number(right))
-        .map((step) => `${step}:${run.steps[step]?.status ?? "open"}:${run.steps[step]?.evidenceKind ?? ""}`)
-        .join(",")
-      return `${run.factory.id}@${run.factory.hash}:${run.state}:${run.mode}:${steps}`
-    })
-    .join("|")
-}
-
-function contextOutput(eventName: string, text: string): HookOutput {
-  // The 0.177 hook output schema sets additionalProperties: false. Only the
-  // nested Claude-compatible form is accepted; a top-level additionalContext
-  // makes the whole hook output invalid.
-  return { hookSpecificOutput: { hookEventName: eventName, additionalContext: text } }
 }
 
 export class CodexAdapter {
@@ -425,7 +108,8 @@ export class CodexAdapter {
 
     if (name === "subagentstart") {
       touch(parentSessionID)
-      if (agentID) registerChild(this.state, childSessionID(parentSessionID, agentID), parentSessionID, now)
+      if (agentID)
+        registerChild(this.state, childSessionID(parentSessionID, agentID), parentSessionID, now)
       else openChildWindow(this.state, parentSessionID, now)
       return {}
     }
@@ -518,7 +202,11 @@ export class CodexAdapter {
     if (origin === "user") session.lastUserPrompt = text
     if (!child) {
       const echo = session.lastPluginPrompt
-      const isEcho = origin === "plugin" && echo && echo.text === text.trim() && this.core.host.now() - echo.at < 10_000
+      const isEcho =
+        origin === "plugin" &&
+        echo &&
+        echo.text === text.trim() &&
+        this.core.host.now() - echo.at < 10_000
       if (!isEcho) {
         await this.core.handle({
           kind: "prompt",
@@ -569,7 +257,8 @@ export class CodexAdapter {
       }
     }
 
-    if (!child && isAgentTool(toolName)) openChildWindow(this.state, session.id, this.core.host.now())
+    if (!child && isAgentTool(toolName))
+      openChildWindow(this.state, session.id, this.core.host.now())
     if (child) return {}
     return this.inject(session, "PreToolUse", false)
   }
@@ -652,7 +341,12 @@ export class CodexAdapter {
       const reason = block ? `${block}\n\n${reminder}` : reminder
       session.stopBlockedAt = this.core.host.now()
       session.openTurn = undefined
-      await this.core.handle({ kind: "prompt", sessionID: session.id, text: reason, origin: "plugin" })
+      await this.core.handle({
+        kind: "prompt",
+        sessionID: session.id,
+        text: reason,
+        origin: "plugin",
+      })
       session.lastPluginPrompt = { text: reason.trim(), at: this.core.host.now() }
       const output: HookOutput = { decision: "block", reason }
       if (info) output.systemMessage = info
@@ -668,7 +362,10 @@ export class CodexAdapter {
     return output
   }
 
-  private async buildInjection(session: CodexSessionState, force: boolean): Promise<string | undefined> {
+  private async buildInjection(
+    session: CodexSessionState,
+    force: boolean,
+  ): Promise<string | undefined> {
     if (isChildSessionID(session.id) || isChildWindowOpen(this.state, session.id)) return undefined
     if (!force) {
       const fingerprint = injectionFingerprint(this.core.getLedger(session.id))
@@ -685,7 +382,11 @@ export class CodexAdapter {
     return injection.text
   }
 
-  private async inject(session: CodexSessionState, eventName: string, force: boolean): Promise<HookOutput> {
+  private async inject(
+    session: CodexSessionState,
+    eventName: string,
+    force: boolean,
+  ): Promise<HookOutput> {
     const text = await this.buildInjection(session, force)
     return text ? contextOutput(eventName, text) : {}
   }
@@ -760,7 +461,9 @@ export class CodexAdapter {
    * Resolution ladder: an explicit argument, a thread id on the request, the one
    * open turn, the one recently active session, then a structured error.
    */
-  resolveSession(input: { explicit?: string; meta?: unknown; cwd?: string } = {}): SessionResolution {
+  resolveSession(
+    input: { explicit?: string; meta?: unknown; cwd?: string } = {},
+  ): SessionResolution {
     const explicit = input.explicit?.trim()
     if (explicit) return { sessionID: explicit }
 
@@ -771,7 +474,9 @@ export class CodexAdapter {
     const sessions = [...this.state.sessions.values()].filter(
       (session) => !isChildSessionID(session.id) && now - session.lastSeen < 10 * 60_000,
     )
-    const open = sessions.filter((session) => session.openTurn && now - session.lastSeen < 10 * 60_000)
+    const open = sessions.filter(
+      (session) => session.openTurn && now - session.lastSeen < 10 * 60_000,
+    )
     if (open.length === 1) return { sessionID: open[0]!.id }
     if (open.length > 1) {
       return {
@@ -794,31 +499,6 @@ export class CodexAdapter {
     return { sessionID: this.options.defaultSessionID }
   }
 
-  /**
-   * Trust, skip, forget, export and lifecycle commands are user decisions. The
-   * model mediates a Codex prompt file, so without this gate it could approve a
-   * repo factory or skip a closing check on its own.
-   */
-  private userAskedForCommand(session: CodexSessionState, verb: string, id?: string, step?: string): boolean {
-    const prompt = session.lastUserPrompt ?? ""
-    const escapedVerb = verb.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    // A TUI can expand prompts/factory.md before the prompt hook sees it, so
-    // accept either the raw /factory command or the prompt-file marker plus
-    // the same arguments.
-    const raw = new RegExp(`(?:^|\\s)/factory\\s+${escapedVerb}\\b`, "i").test(prompt)
-    const expanded =
-      /Call the Openfactories\s+`?factory_command`?\s+tool/i.test(prompt) &&
-      new RegExp(`\\b${escapedVerb}\\b`, "i").test(prompt)
-    if (!raw && !expanded) return false
-    if (verb === "skip" && step) {
-      const escapedStep = step.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      if (!new RegExp(`\\b${escapedStep}\\b`).test(prompt)) return false
-    }
-    if (!id || verb === "new") return true
-    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`\\b${escaped}\\b`, "i").test(prompt)
-  }
-
   async handleTool(
     name: string,
     rawArguments: unknown,
@@ -826,14 +506,19 @@ export class CodexAdapter {
   ): Promise<ToolResult> {
     const tool = ownToolName(name) ?? normalizeEventName(name)
     const args = asRecord(rawArguments) ?? {}
-    const explicit = options.session ?? (typeof args.session === "string" ? args.session : undefined)
+    const explicit =
+      options.session ?? (typeof args.session === "string" ? args.session : undefined)
     const resolution = this.resolveSession({ explicit, meta: options.meta, cwd: options.cwd })
-    if (!resolution.sessionID) return { content: resolution.error ?? "No Codex session.", isError: true }
+    if (!resolution.sessionID)
+      return { content: resolution.error ?? "No Codex session.", isError: true }
     const sessionID = resolution.sessionID
     const cwd = options.cwd ?? this.core.host.project.directory
     const session = sessionFor(this.state, sessionID, cwd, this.core.host.now())
 
-    if (isChildSessionID(sessionID) || isChildWindowOpen(this.state, childParentID(sessionID) ?? sessionID)) {
+    if (
+      isChildSessionID(sessionID) ||
+      isChildWindowOpen(this.state, childParentID(sessionID) ?? sessionID)
+    ) {
       // A child could otherwise resolve to the parent's open turn and load or
       // advance the parent's run. OF-14 keeps children out of every tool.
       return {
@@ -873,44 +558,8 @@ export class CodexAdapter {
         }
         // Codex-local extension point; see CODEX_TOOLS.
         case "factory_command": {
-          const commandText = String(args.args ?? "").trim().replace(/^\/?factory(?:\s+|$)/i, "")
-          const tokens = commandText.split(/\s+/)
-          const [verb, id] = tokens
-          const step = tokens.slice(1).find((token) => /^\d+$/.test(token))
-          if (
-            verb &&
-            USER_ONLY_COMMANDS.has(verb.toLowerCase()) &&
-            !this.userAskedForCommand(session, verb.toLowerCase(), id, step)
-          ) {
-            return {
-              content: `"${verb}" is a user action. Ask the user to run /factory ${commandText} themselves; the model must not approve, skip, forget or abandon a run on its own.`,
-              isError: true,
-            }
-          }
-          const result = await this.core.command(String(args.args ?? ""), sessionID)
-          if (result.output && typeof args.args === "string" && /^\s*(?:\/?factory\s+)?why\b/i.test(args.args)) {
-            result.output += `\n\nCodex host diagnostics: ${session.modelRequests} model request${session.modelRequests === 1 ? "" : "s"}, ${session.modelResponses} response${session.modelResponses === 1 ? "" : "s"}, ${this.state.openChildren.size} open subagent window${this.state.openChildren.size === 1 ? "" : "s"}.`
-          }
-          if (result.prompt) {
-            // A Codex prompt file cannot inject before the tool call. Deliver
-            // the playbook in the tool result so /factory <id> works in one call.
-            const injection = await this.core.contextInjection(sessionID)
-            if (injection) {
-              session.lastInjectionFingerprint = injectionFingerprint(this.core.getLedger(sessionID))
-              session.lastInjectionAt = this.core.host.now()
-              session.lastInjectionTurn = session.openTurn?.id
-            }
-            const block = injection ? `\n\n${injection.text}` : ""
-            // The MCP server appends form answers or the conversation fallback.
-            return { content: `${result.prompt}${block}`, form: result.form }
-          }
-          if (result.output) {
-            session.pendingInfo.push(result.output)
-            return {
-              content: `${result.output}\n\n(Shown to the user through Codex. Do not act on this output.)`,
-            }
-          }
-          return { content: "Done." }
+          const result = await runFactoryCommand(this.core, session, this.state, sessionID, args)
+          return result
         }
         default:
           return {
@@ -924,4 +573,4 @@ export class CodexAdapter {
   }
 }
 
-export { rememberText, openChildWindow, closeChildWindow, isChildWindowOpen }
+export { closeChildWindow, isChildWindowOpen, openChildWindow, rememberText }

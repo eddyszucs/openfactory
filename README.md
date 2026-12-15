@@ -1,6 +1,6 @@
 # Openfactories
 
-[GitHub](https://github.com/eddyszucs/openfactory) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[GitHub](https://github.com/eddyszucs/openfactory) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
 
 Openfactories is an OpenCode plugin that loads a playbook for a repeatable job into the live conversation at the moment
 the job starts, and checks at the end of the turn that the playbook's closing steps actually ran.
@@ -344,19 +344,21 @@ in a pull request.
 The public contract and design documents live in [`docs/`](./docs/README.md):
 [`specsheet.md`](./docs/specsheet.md), [`architecture.md`](./docs/architecture.md),
 [`acceptance.md`](./docs/acceptance.md), the adapter plans and the OF-31 baseline.
+[`contributing-map.md`](./docs/contributing-map.md) maps the runtime path, extension points, tests and adapter
+checklist; [`releasing.md`](./docs/releasing.md) covers the release process.
 
 ## Development and verification
 
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run build
-npm run check:factories   # lint and replay the shipped library
+npm ci
+npm run verify            # full gate: typecheck, typecheck:tests, lint, test, build, test:pack, check:factories, check:docs
+npm run check:factories   # after build: lint and replay the shipped library
+npm run check:docs        # docs links, anchors and OF-n requirement ids
 npm run test:baseline     # live OF-31 A/B; set OPENFACTORIES_MODEL_PRIMARY/SECONDARY
 ```
 
-- `npm run typecheck`, `npm test` (all suites), and `npm run build` pass.
+- `npm run verify` is the full gate; individual commands and focused test examples are in
+  [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/contributing-map.md`](./docs/contributing-map.md).
 - Live acceptance and baseline harnesses are in `tests/live/`. They require a running OpenCode desktop service, make
   real model calls, and are not part of `npm test`.
 - The core in `src/core` imports nothing from OpenCode. Adapters own every host call; core tests run without

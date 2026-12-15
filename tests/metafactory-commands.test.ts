@@ -1,10 +1,19 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { cleanup, factoryText, workspace, writeBuiltinFactory, writeRepoFactory } from "./helpers.js"
+import {
+  cleanup,
+  factoryText,
+  workspace,
+  writeBuiltinFactory,
+  writeRepoFactory,
+} from "./helpers.js"
 
 const newFactoryText = await fs.readFile(path.resolve("factories/metafactory-new/SKILL.md"), "utf8")
-const mineFactoryText = await fs.readFile(path.resolve("factories/metafactory-mine/SKILL.md"), "utf8")
+const mineFactoryText = await fs.readFile(
+  path.resolve("factories/metafactory-mine/SKILL.md"),
+  "utf8",
+)
 
 describe("metafactory commands", () => {
   it("offers the eight-question form and activates metafactory-new", async () => {
@@ -24,7 +33,13 @@ describe("metafactory commands", () => {
     const { root, builtin, core } = await workspace()
     try {
       await writeBuiltinFactory(builtin, "metafactory-mine", mineFactoryText)
-      await core.handle({ kind: "prompt", sessionID: "s1", messageID: "m1", text: "fix the bug in the parser", origin: "user" })
+      await core.handle({
+        kind: "prompt",
+        sessionID: "s1",
+        messageID: "m1",
+        text: "fix the bug in the parser",
+        origin: "user",
+      })
       await core.handle({
         kind: "tool",
         sessionID: "s1",

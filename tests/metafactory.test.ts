@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseFactory } from "../src/core/factory/parse.js"
-import { replayDraft, INTERVIEW_QUESTIONS } from "../src/core/metafactory/metafactory.js"
+import { INTERVIEW_QUESTIONS, replayDraft } from "../src/core/metafactory/metafactory.js"
 import type { TraceEvent } from "../src/core/trace/trace.js"
 import { explicitFactory } from "./helpers.js"
 
@@ -60,9 +60,15 @@ describe("metafactory", () => {
         intent: '    intent:\n      - phrases: ["ship to production"]\n',
       }),
     })
-    const result = replayDraft(factory, trace, { config: {}, projectRoot: "/repo", activeScopes: [] })
+    const result = replayDraft(factory, trace, {
+      config: {},
+      projectRoot: "/repo",
+      activeScopes: [],
+    })
     expect(result.ok).toBe(false)
-    expect(result.findings.some((finding) => finding.message.includes("no draft trigger"))).toBe(true)
+    expect(result.findings.some((finding) => finding.message.includes("no draft trigger"))).toBe(
+      true,
+    )
   })
 
   it("rejects a closing step the trace cannot satisfy", () => {
@@ -79,7 +85,11 @@ describe("metafactory", () => {
         closingBody: "3. Wait for CI.\n",
       }),
     })
-    const result = replayDraft(factory, trace, { config: {}, projectRoot: "/repo", activeScopes: [] })
+    const result = replayDraft(factory, trace, {
+      config: {},
+      projectRoot: "/repo",
+      activeScopes: [],
+    })
     expect(result.ok).toBe(false)
     expect(result.findings.some((finding) => finding.message.includes("ci-green"))).toBe(true)
   })

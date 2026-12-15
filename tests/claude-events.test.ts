@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
 import ts from "typescript"
+import { describe, expect, it } from "vitest"
 import { generateFromSource } from "../scripts/gen-claude-events.mjs"
-import {
-  OBSERVED_BUILDERS,
-  OBSERVED_KINDS,
-} from "../src/adapters/claude/events.generated.js"
+import { OBSERVED_BUILDERS, OBSERVED_KINDS } from "../src/adapters/claude/events.generated.js"
 
 const root = process.cwd()
 const coreTypesPath = path.join(root, "src", "core", "types.ts")
@@ -24,11 +21,18 @@ function coreObservedKinds(): string[] {
   const alias: ts.TypeAliasDeclaration = observed
   const members = ts.isUnionTypeNode(alias.type) ? alias.type.types : [alias.type]
   return members.map((member) => {
-    if (!ts.isTypeLiteralNode(member)) throw new Error("Observed member is not an object literal type")
+    if (!ts.isTypeLiteralNode(member))
+      throw new Error("Observed member is not an object literal type")
     const kind = member.members.find(
       (property) => ts.isPropertySignature(property) && property.name.getText(source) === "kind",
     )
-    if (!kind || !kind.type || !ts.isLiteralTypeNode(kind.type) || !ts.isStringLiteral(kind.type.literal)) {
+    if (
+      !kind ||
+      !ts.isPropertySignature(kind) ||
+      !kind.type ||
+      !ts.isLiteralTypeNode(kind.type) ||
+      !ts.isStringLiteral(kind.type.literal)
+    ) {
       throw new Error("Observed member has no string literal kind")
     }
     return kind.type.literal.text
@@ -80,7 +84,9 @@ describe("Claude generated Observed events", () => {
   it("has no runtime imports and type-checks against the core Observed union", () => {
     const sourceText = readFileSync(generatedPath, "utf8")
     expect(sourceText).not.toMatch(/^\s*import\s+(?!type\b)/m)
-    expect(sourceText).toMatch(/^\s*import\s+type\s+\{[^}]*\bObserved\b[^}]*\}\s+from\s+"\.\.\/\.\.\/core\/types\.js"/m)
+    expect(sourceText).toMatch(
+      /^\s*import\s+type\s+\{[^}]*\bObserved\b[^}]*\}\s+from\s+"\.\.\/\.\.\/core\/types\.js"/m,
+    )
 
     const program = ts.createProgram([generatedPath], {
       noEmit: true,
@@ -93,7 +99,9 @@ describe("Claude generated Observed events", () => {
     })
     const diagnostics = ts.getPreEmitDiagnostics(program)
     expect(
-      diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+      diagnostics.map((diagnostic) =>
+        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+      ),
     ).toEqual([])
   })
 

@@ -6,7 +6,12 @@ const matchers = new Map<string, (value: string) => boolean>()
 function matcher(pattern: string): (value: string) => boolean {
   const cached = matchers.get(pattern)
   if (cached) return cached
-  const match = picomatch(pattern, { dot: true, nocase: process.platform === "win32" })
+  let match: (value: string) => boolean
+  try {
+    match = picomatch(pattern, { dot: true, nocase: process.platform === "win32" })
+  } catch {
+    match = () => false
+  }
   matchers.set(pattern, match)
   return match
 }
@@ -20,7 +25,11 @@ export function matchesAny(value: string, patterns: readonly string[] | undefine
   return patterns.some((pattern) => matchesGlob(value, pattern))
 }
 
-export function pathMatches(value: string, spec: PathSpec | undefined, defaults?: PathSpec): boolean {
+export function pathMatches(
+  value: string,
+  spec: PathSpec | undefined,
+  defaults?: PathSpec,
+): boolean {
   const include = spec?.include?.length ? spec.include : defaults?.include
   const exclude = [...(spec?.exclude ?? []), ...(defaults?.exclude ?? [])]
   if (exclude.length > 0 && matchesAny(value, exclude)) return false

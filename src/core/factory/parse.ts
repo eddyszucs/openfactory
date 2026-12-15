@@ -1,14 +1,15 @@
 import { parse as parseYaml } from "yaml"
 import { contentHash, fullContentHash } from "../hash.js"
 import { isMachineAbsolutePath } from "../paths.js"
+import { redactSecrets } from "../redact.js"
 import { compilePattern, MAX_PATTERN_LENGTH } from "../regex.js"
 import { estimateTokens, sanitizeTerminal } from "../text.js"
-import { redactSecrets } from "../redact.js"
 import type {
   ClosingStep,
   Factory,
   FactoryBudget,
   FactoryLayer,
+  FactorySource,
   IntentRule,
   LintFinding,
   Predicate,
@@ -16,7 +17,6 @@ import type {
   Requirement,
   Stage,
   StepInfo,
-  FactorySource,
 } from "../types.js"
 import { PREDICATE_KINDS, STAGES } from "../types.js"
 
@@ -175,14 +175,19 @@ export function parsePredicate(
 
   if (value.id !== undefined) {
     const id = asString(value.id)
-    if (!id) findings.push({ level: "error", rule: "trigger-id", message: `${where}.id must be a string` })
+    if (!id)
+      findings.push({ level: "error", rule: "trigger-id", message: `${where}.id must be a string` })
     else predicate.id = id
   }
 
   if (value.tools !== undefined) {
     const tools = asStringArray(value.tools)
     if (!tools || tools.length === 0) {
-      findings.push({ level: "error", rule: "trigger-tools", message: `${where}.tools must be a string array` })
+      findings.push({
+        level: "error",
+        rule: "trigger-tools",
+        message: `${where}.tools must be a string array`,
+      })
     } else predicate.tools = tools
   }
 
@@ -201,7 +206,11 @@ export function parsePredicate(
     if (value[key] === undefined) continue
     const pattern = asString(value[key])
     if (!pattern) {
-      findings.push({ level: "error", rule: "trigger-pattern", message: `${where}.${key} must be a string` })
+      findings.push({
+        level: "error",
+        rule: "trigger-pattern",
+        message: `${where}.${key} must be a string`,
+      })
       continue
     }
     if (pattern.length > MAX_PATTERN_LENGTH) {
@@ -226,32 +235,52 @@ export function parsePredicate(
   if (value.cwd !== undefined) {
     const cwd = asString(value.cwd)
     if (!cwd) {
-      findings.push({ level: "error", rule: "trigger-pattern", message: `${where}.cwd must be a glob string` })
+      findings.push({
+        level: "error",
+        rule: "trigger-pattern",
+        message: `${where}.cwd must be a glob string`,
+      })
     } else predicate.cwd = cwd
   }
 
   if (value.exit !== undefined) {
     if (typeof value.exit !== "number" || !Number.isInteger(value.exit)) {
-      findings.push({ level: "error", rule: "trigger-exit", message: `${where}.exit must be an integer` })
+      findings.push({
+        level: "error",
+        rule: "trigger-exit",
+        message: `${where}.exit must be an integer`,
+      })
     } else predicate.exit = value.exit
   }
 
   for (const key of ["negate"] as const) {
     if (value[key] === undefined) continue
     if (typeof value[key] !== "boolean") {
-      findings.push({ level: "error", rule: "trigger-boolean", message: `${where}.${key} must be a boolean` })
+      findings.push({
+        level: "error",
+        rule: "trigger-boolean",
+        message: `${where}.${key} must be a boolean`,
+      })
     } else predicate[key] = value[key] as boolean
   }
 
   if (value.dirty !== undefined) {
     if (typeof value.dirty !== "boolean") {
-      findings.push({ level: "error", rule: "trigger-vcs", message: `${where}.dirty must be a boolean` })
+      findings.push({
+        level: "error",
+        rule: "trigger-vcs",
+        message: `${where}.dirty must be a boolean`,
+      })
     } else predicate.dirty = value.dirty
   }
 
   if (value.require !== undefined) {
     if (!Array.isArray(value.require)) {
-      findings.push({ level: "error", rule: "trigger-require", message: `${where}.require must be an array` })
+      findings.push({
+        level: "error",
+        rule: "trigger-require",
+        message: `${where}.require must be an array`,
+      })
     } else {
       const requirements: Requirement[] = []
       for (const [index, entry] of value.require.entries()) {
@@ -282,7 +311,11 @@ export function parsePredicate(
   return predicate
 }
 
-function parseIntent(value: unknown, where: string, findings: LintFinding[]): IntentRule | undefined {
+function parseIntent(
+  value: unknown,
+  where: string,
+  findings: LintFinding[],
+): IntentRule | undefined {
   if (!isRecord(value)) {
     findings.push({ level: "error", rule: "intent-shape", message: `${where} must be an object` })
     return undefined
@@ -291,13 +324,21 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
   if (value.phrases !== undefined) {
     const phrases = asStringArray(value.phrases)
     if (!phrases || phrases.length === 0) {
-      findings.push({ level: "error", rule: "intent-phrases", message: `${where}.phrases must be a string array` })
+      findings.push({
+        level: "error",
+        rule: "intent-phrases",
+        message: `${where}.phrases must be a string array`,
+      })
     } else rule.phrases = phrases.map((phrase) => phrase.toLowerCase())
   }
   if (value.regex !== undefined) {
     const regex = asString(value.regex)
     if (!regex) {
-      findings.push({ level: "error", rule: "intent-regex", message: `${where}.regex must be a string` })
+      findings.push({
+        level: "error",
+        rule: "intent-regex",
+        message: `${where}.regex must be a string`,
+      })
     } else if (regex.length > MAX_PATTERN_LENGTH) {
       findings.push({
         level: "warning",
@@ -319,7 +360,11 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
   if (value.exclude !== undefined) {
     const exclude = asStringArray(value.exclude)
     if (!exclude) {
-      findings.push({ level: "error", rule: "intent-exclude", message: `${where}.exclude must be a string array` })
+      findings.push({
+        level: "error",
+        rule: "intent-exclude",
+        message: `${where}.exclude must be a string array`,
+      })
     } else {
       for (const pattern of exclude) {
         if (pattern.length > MAX_PATTERN_LENGTH) {
@@ -345,7 +390,11 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
   if (value.suppress !== undefined) {
     const suppress = asStringArray(value.suppress)
     if (!suppress || suppress.length === 0) {
-      findings.push({ level: "error", rule: "intent-suppress", message: `${where}.suppress must be a string array` })
+      findings.push({
+        level: "error",
+        rule: "intent-suppress",
+        message: `${where}.suppress must be a string array`,
+      })
     } else rule.suppress = suppress.map((phrase) => phrase.toLowerCase())
   }
   if (value.negationWindow !== undefined) {
@@ -360,7 +409,11 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
   if (value.match !== undefined) {
     const match = asString(value.match)
     if (match !== "any" && match !== "all") {
-      findings.push({ level: "error", rule: "intent-match", message: `${where}.match must be any or all` })
+      findings.push({
+        level: "error",
+        rule: "intent-match",
+        message: `${where}.match must be any or all`,
+      })
     } else rule.match = match
   }
   if (!rule.phrases && !rule.regex) {
@@ -388,16 +441,28 @@ function parseClosing(value: unknown, findings: LintFinding[]): ClosingStep[] {
   for (const [index, entry] of value.entries()) {
     const where = `closing[${index}]`
     if (!isRecord(entry)) {
-      findings.push({ level: "error", rule: "closing-shape", message: `${where} must be an object` })
+      findings.push({
+        level: "error",
+        rule: "closing-shape",
+        message: `${where} must be an object`,
+      })
       continue
     }
     const step = entry.step
     if (typeof step !== "number" || !Number.isInteger(step) || step < 1) {
-      findings.push({ level: "error", rule: "closing-step", message: `${where}.step must be a positive integer` })
+      findings.push({
+        level: "error",
+        rule: "closing-step",
+        message: `${where}.step must be a positive integer`,
+      })
       continue
     }
     if (seen.has(step)) {
-      findings.push({ level: "error", rule: "closing-step", message: `${where}.step ${step} is duplicated` })
+      findings.push({
+        level: "error",
+        rule: "closing-step",
+        message: `${where}.step ${step} is duplicated`,
+      })
       continue
     }
     seen.add(step)
@@ -405,7 +470,11 @@ function parseClosing(value: unknown, findings: LintFinding[]): ClosingStep[] {
     if (!id) {
       findings.push({ level: "error", rule: "closing-id", message: `${where}.id is required` })
     } else if (ids.has(id)) {
-      findings.push({ level: "error", rule: "closing-id", message: `${where}.id "${id}" is duplicated` })
+      findings.push({
+        level: "error",
+        rule: "closing-id",
+        message: `${where}.id "${id}" is duplicated`,
+      })
     } else ids.add(id)
 
     const hasVerify = entry.verify !== undefined
@@ -418,7 +487,11 @@ function parseClosing(value: unknown, findings: LintFinding[]): ClosingStep[] {
       })
     }
     if (hasAttest && entry.attest !== true) {
-      findings.push({ level: "error", rule: "closing-attest", message: `${where}.attest must be true` })
+      findings.push({
+        level: "error",
+        rule: "closing-attest",
+        message: `${where}.attest must be true`,
+      })
     }
     if (hasVerify && hasAttest) {
       findings.push({
@@ -443,7 +516,11 @@ function lintDuplicates(findings: LintFinding[], steps: StepInfo[], where: strin
   const seen = new Set<number>()
   for (const step of steps) {
     if (seen.has(step.number)) {
-      findings.push({ level: "error", rule: "step-duplicate", message: `${where} repeats step ${step.number}` })
+      findings.push({
+        level: "error",
+        rule: "step-duplicate",
+        message: `${where} repeats step ${step.number}`,
+      })
     }
     seen.add(step.number)
   }
@@ -461,7 +538,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   const findings: LintFinding[] = []
   const { frontmatter, body, hasFrontmatter } = splitFrontmatter(input.fileText)
   if (!hasFrontmatter) {
-    findings.push({ level: "error", rule: "frontmatter", message: "SKILL.md must start with YAML frontmatter" })
+    findings.push({
+      level: "error",
+      rule: "frontmatter",
+      message: "SKILL.md must start with YAML frontmatter",
+    })
   }
   if (!ID_PATTERN.test(input.id) || input.id.length > 64) {
     findings.push({
@@ -522,7 +603,8 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   let autoinvoke = false
   if (autoinvokeRaw !== undefined && autoinvokeRaw !== null) {
     if (typeof autoinvokeRaw === "boolean") autoinvoke = autoinvokeRaw
-    else if (autoinvokeRaw === "true" || autoinvokeRaw === "false") autoinvoke = autoinvokeRaw === "true"
+    else if (autoinvokeRaw === "true" || autoinvokeRaw === "false")
+      autoinvoke = autoinvokeRaw === "true"
     else {
       findings.push({
         level: "warning",
@@ -531,13 +613,20 @@ export function parseFactory(input: ParseFactoryInput): Factory {
       })
     }
   }
-  if (frontmatter["disable-model-invocation"] === true && (autoinvokeRaw === undefined || autoinvokeRaw === null)) {
+  if (
+    frontmatter["disable-model-invocation"] === true &&
+    (autoinvokeRaw === undefined || autoinvokeRaw === null)
+  ) {
     autoinvoke = false
   }
 
   const scope = asString(meta(frontmatter, "scope")) ?? ""
   if (!scope) {
-    findings.push({ level: "error", rule: "scope", message: "metadata.openfactories/scope is required" })
+    findings.push({
+      level: "error",
+      rule: "scope",
+      message: "metadata.openfactories/scope is required",
+    })
   } else if (!ID_PATTERN.test(scope)) {
     findings.push({
       level: "error",
@@ -568,7 +657,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   } else if (isRecord(triggers)) {
     if (triggers.intent !== undefined) {
       if (!Array.isArray(triggers.intent)) {
-        findings.push({ level: "error", rule: "intent-shape", message: "triggers.intent must be an array" })
+        findings.push({
+          level: "error",
+          rule: "intent-shape",
+          message: "triggers.intent must be an array",
+        })
       } else {
         intent = triggers.intent
           .map((entry, index) => parseIntent(entry, `triggers.intent[${index}]`, findings))
@@ -577,7 +670,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
     }
     if (triggers.state !== undefined) {
       if (!Array.isArray(triggers.state)) {
-        findings.push({ level: "error", rule: "state-shape", message: "triggers.state must be an array" })
+        findings.push({
+          level: "error",
+          rule: "state-shape",
+          message: "triggers.state must be an array",
+        })
       } else {
         state = triggers.state
           .map((entry, index) => parsePredicate(entry, `triggers.state[${index}]`, findings))
@@ -591,7 +688,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   if (engageRaw === undefined || engageRaw === null) {
     if (state[0]) engage = [state[0]]
   } else if (!Array.isArray(engageRaw)) {
-    findings.push({ level: "error", rule: "engage-shape", message: "metadata.openfactories/engage must be an array" })
+    findings.push({
+      level: "error",
+      rule: "engage-shape",
+      message: "metadata.openfactories/engage must be an array",
+    })
   } else {
     engage = engageRaw
       .map((entry, index) => parsePredicate(entry, `engage[${index}]`, findings))
@@ -603,7 +704,11 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   if (requiresRaw !== undefined && requiresRaw !== null) {
     const values = asStringArray(requiresRaw)
     if (!values) {
-      findings.push({ level: "error", rule: "requires", message: "metadata.openfactories/requires must be a string array" })
+      findings.push({
+        level: "error",
+        rule: "requires",
+        message: "metadata.openfactories/requires must be a string array",
+      })
     } else requires = values
   }
   if (requires.length > 0 && input.layer === "repo") {
@@ -616,8 +721,16 @@ export function parseFactory(input: ParseFactoryInput): Factory {
 
   const closing = parseClosing(meta(frontmatter, "closing"), findings)
 
-  if (intent.length === 0 && state.length > 0 && state.every((predicate) => predicate.on === "shell.result")) {
-    const looksCI = state.some((predicate) => predicate.command && /(^|[^a-z])(ci|gh\s+(run|pr)|pipeline)([^a-z]|$)/i.test(predicate.command))
+  if (
+    intent.length === 0 &&
+    state.length > 0 &&
+    state.every((predicate) => predicate.on === "shell.result")
+  ) {
+    const looksCI = state.some(
+      (predicate) =>
+        predicate.command &&
+        /(^|[^a-z])(ci|gh\s+(run|pr)|pipeline)([^a-z]|$)/i.test(predicate.command),
+    )
     const configuredCI = input.context?.config?.commands?.ci
     if (looksCI && !configuredCI) {
       const harnessName = input.context?.harnessName ?? "opencode"
@@ -633,21 +746,46 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   const budget: FactoryBudget = {}
   if (budgetRaw !== undefined && budgetRaw !== null) {
     if (!isRecord(budgetRaw)) {
-      findings.push({ level: "error", rule: "budget", message: "metadata.openfactories/budget must be an object" })
+      findings.push({
+        level: "error",
+        rule: "budget",
+        message: "metadata.openfactories/budget must be an object",
+      })
     } else if (budgetRaw.maxTokens !== undefined) {
-      if (typeof budgetRaw.maxTokens !== "number" || budgetRaw.maxTokens <= 0) {
-        findings.push({ level: "error", rule: "budget", message: "budget.maxTokens must be a positive number" })
+      if (
+        typeof budgetRaw.maxTokens !== "number" ||
+        !Number.isFinite(budgetRaw.maxTokens) ||
+        budgetRaw.maxTokens <= 0
+      ) {
+        findings.push({
+          level: "error",
+          rule: "budget",
+          message: "budget.maxTokens must be a positive number",
+        })
       } else budget.maxTokens = budgetRaw.maxTokens
     }
   }
 
   const { steps, closingSteps, hasSteps, hasClosing } = parseBodySections(body)
-  if (!hasSteps) findings.push({ level: "error", rule: "body-steps", message: "body needs a '## Steps' section" })
+  if (!hasSteps)
+    findings.push({
+      level: "error",
+      rule: "body-steps",
+      message: "body needs a '## Steps' section",
+    })
   if (!hasClosing) {
-    findings.push({ level: "error", rule: "body-closing", message: "body needs a '## Closing steps' section" })
+    findings.push({
+      level: "error",
+      rule: "body-closing",
+      message: "body needs a '## Closing steps' section",
+    })
   }
   if (steps.length === 0) {
-    findings.push({ level: "error", rule: "body-steps", message: "'## Steps' must contain numbered steps" })
+    findings.push({
+      level: "error",
+      rule: "body-steps",
+      message: "'## Steps' must contain numbered steps",
+    })
   }
   lintDuplicates(findings, steps, "'## Steps'")
   lintDuplicates(findings, closingSteps, "'## Closing steps'")
@@ -720,7 +858,10 @@ export function parseFactory(input: ParseFactoryInput): Factory {
       break
     }
   }
-  const secretMatch = /((?:api[_-]?key|secret|password|passwd|token)\s*[:=]\s*)(\S{8,})/i.exec(input.fileText)
+  const secretMatch =
+    /((?:["']?)(?:api[_-]?key|secret|password|passwd|token)(?:["']?)\s*[:=]\s*)\S{8,}/i.exec(
+      input.fileText,
+    )
   if (secretMatch) {
     findings.push({
       level: "error",
@@ -737,7 +878,10 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   }
 
   const valid = !findings.some((finding) => finding.level === "error")
-  const lint = findings.map((finding) => ({ ...finding, message: sanitizeTerminal(finding.message) }))
+  const lint = findings.map((finding) => ({
+    ...finding,
+    message: sanitizeTerminal(finding.message),
+  }))
 
   return {
     id: input.id,

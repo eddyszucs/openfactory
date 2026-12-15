@@ -34,16 +34,27 @@ interface Backend {
 const FACTORY: RunFactory = {
   id: "coding",
   layer: "global",
+  source: { path: "/tmp/coding/SKILL.md", directory: "/tmp/coding" },
   name: "Coding",
   description: "Test factory.",
   body: "Test body.",
+  fileText: "",
   hash: "hash-123",
+  fullHash: "a".repeat(64),
+  autoinvoke: false,
   scope: "code-style",
   stage: "work",
-  steps: [],
-  closing: [],
-  engage: [],
+  intent: [],
   state: [],
+  engage: [],
+  closing: [],
+  requires: [],
+  budget: {},
+  steps: [],
+  lint: [],
+  valid: true,
+  trusted: true,
+  usable: true,
 }
 
 function ledgerFor(sessionID: string): SessionLedger {
@@ -140,14 +151,20 @@ describe("storage.scan malformed file names", () => {
       const storage = createFileStorage({ root: stateRoot })
       await storage.set("ledger/session-a", ledgerFor("session-a"))
       await storage.set("ledger/session-b", ledgerFor("session-b"))
-      await fs.writeFile(path.join(stateRoot, "ledger", "%.json"), JSON.stringify({ malformed: true }), "utf8")
+      await fs.writeFile(
+        path.join(stateRoot, "ledger", "%.json"),
+        JSON.stringify({ malformed: true }),
+        "utf8",
+      )
 
       const scan = storage.scan
       expect(scan).toBeDefined()
       const result = await scan!.call(storage, { prefix: "ledger/" })
       const validKeys = result.entries.map((entry) => entry.key).filter((key) => key !== "ledger/%")
       expect(validKeys).toEqual(["ledger/session-a", "ledger/session-b"])
-      expect(result.entries.find((entry) => entry.key === "ledger/session-a")?.value).toEqual(ledgerFor("session-a"))
+      expect(result.entries.find((entry) => entry.key === "ledger/session-a")?.value).toEqual(
+        ledgerFor("session-a"),
+      )
 
       const host: CoreHost = {
         project: { canonical: repoRoot, directory: repoRoot },
@@ -206,7 +223,11 @@ for (const backend of backends) {
         expect(afterB.next).toBe("ledger/d")
 
         const betweenBAndC = await call({ prefix: "ledger/", after: "ledger/b0", limit: 10 })
-        expect(betweenBAndC.entries.map((entry) => entry.key)).toEqual(["ledger/c", "ledger/d", "ledger/e"])
+        expect(betweenBAndC.entries.map((entry) => entry.key)).toEqual([
+          "ledger/c",
+          "ledger/d",
+          "ledger/e",
+        ])
         expect(betweenBAndC.next).toBeUndefined()
 
         const atEnd = await call({ prefix: "ledger/", after: "ledger/e", limit: 2 })

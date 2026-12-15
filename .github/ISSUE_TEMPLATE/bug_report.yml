@@ -1,0 +1,71 @@
+name: Bug report
+description: Report incorrect behavior in Openfactories, an adapter or the CLI.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Do not include secrets, credentials, tokens, `.env` files, private factory
+        libraries or private design notes. Report security vulnerabilities through GitHub private vulnerability
+        reporting instead of this form.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the actual behavior and what you expected instead.
+      placeholder: When I ran /factory ..., I expected ... but saw ...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest sequence that shows the problem, including the factory frontmatter or config if relevant.
+      placeholder: |
+        1. Run ...
+        2. Trigger ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Openfactories version
+      placeholder: 0.1.0 (or commit SHA)
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host
+      options:
+        - OpenCode V2
+        - OpenCode V1
+        - Claude Code
+        - Codex
+        - Host-free CLI
+        - Other / not host-specific
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Host, Node.js and OS versions
+      placeholder: OpenCode 2.5.1, Node.js 22.19, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or evidence
+      description: Redact secrets, tokens, private paths and private factory content before pasting.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I did not include secrets, credentials or private data in this report.
+          required: true

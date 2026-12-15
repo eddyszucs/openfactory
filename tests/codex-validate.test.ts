@@ -28,8 +28,12 @@ describe("Codex request validation", () => {
         input: { command: "ls" },
       })
     }
-    expect(parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "user" })).toHaveProperty("event")
-    expect(parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "other" })).toHaveProperty("error")
+    expect(
+      parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "user" }),
+    ).toHaveProperty("event")
+    expect(
+      parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "other" }),
+    ).toHaveProperty("error")
     expect(parseObserved({ kind: "nope", sessionID: "s1" })).toHaveProperty("error")
     expect(parseObserved(null)).toHaveProperty("error")
   })
@@ -59,8 +63,12 @@ describe("Codex request validation", () => {
     })
     expect("payload" in stop).toBe(true)
 
-    expect(validateHookPayload("SessionStart", { session_id: "s1", cwd: "/repo", source: "nope" })).toHaveProperty("error")
-    expect(validateHookPayload("Stop", { session_id: "s1", cwd: "/repo", stop_hook_active: "no" })).toHaveProperty("error")
+    expect(
+      validateHookPayload("SessionStart", { session_id: "s1", cwd: "/repo", source: "nope" }),
+    ).toHaveProperty("error")
+    expect(
+      validateHookPayload("Stop", { session_id: "s1", cwd: "/repo", stop_hook_active: "no" }),
+    ).toHaveProperty("error")
     expect(
       validateHookPayload("PreToolUse", {
         session_id: "s1",
@@ -94,7 +102,9 @@ describe("Codex request validation", () => {
 
   it("supports a project-local state directory", () => {
     const project = path.resolve("/repo")
-    expect(resolveDataDirectory(project, { OPENFACTORIES_DATA_DIR: "/tmp/data" })).toBe(path.resolve("/tmp/data"))
+    expect(resolveDataDirectory(project, { OPENFACTORIES_DATA_DIR: "/tmp/data" })).toBe(
+      path.resolve("/tmp/data"),
+    )
     expect(resolveDataDirectory(project, { OPENFACTORIES_CODEX_STATE: "project" })).toBe(
       path.join(project, ".codex", "openfactories"),
     )

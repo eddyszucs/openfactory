@@ -1,8 +1,8 @@
-import type { Factory, Observed, Predicate, RepoConfig } from "../types.js"
 import type { TraceEvent } from "../trace/trace.js"
 import { matchIntent } from "../triggers/intent.js"
 import type { PredicateContext } from "../triggers/state.js"
 import { evaluatePredicate } from "../triggers/state.js"
+import type { Factory, Observed, Predicate, RepoConfig } from "../types.js"
 
 export interface InterviewQuestion {
   key: string
@@ -101,7 +101,10 @@ export interface ReplayResult {
   findings: ReplayFinding[]
 }
 
-const TRACE_EVENT_BUILDERS: Record<TraceEvent["kind"], (entry: TraceEvent) => Observed | undefined> = {
+const TRACE_EVENT_BUILDERS: Record<
+  TraceEvent["kind"],
+  (entry: TraceEvent) => Observed | undefined
+> = {
   prompt: (entry) => ({
     kind: "prompt",
     sessionID: "",

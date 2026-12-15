@@ -15,6 +15,7 @@ function factory(id: string, overrides: Partial<Factory> = {}): Factory {
     body: `## Steps\n1. Do ${id}.`,
     fileText: "",
     hash: `hash-${id}`,
+    fullHash: "a".repeat(64),
     autoinvoke: false,
     scope: id,
     stage: "work",
@@ -40,13 +41,21 @@ describe("Codex generated skills", () => {
     try {
       const first = await syncFactorySkills([factory("coding"), factory("release")], { skillsRoot })
       expect(first.written.sort()).toEqual(["coding", "release"])
-      const skill = await fs.readFile(path.join(skillsRoot, "openfactories-coding", "SKILL.md"), "utf8")
+      const skill = await fs.readFile(
+        path.join(skillsRoot, "openfactories-coding", "SKILL.md"),
+        "utf8",
+      )
       expect(skill).toContain('name: "openfactories-coding"')
       expect(skill).toContain("## Steps")
 
-      const second = await syncFactorySkills([factory("coding", { description: "Updated." })], { skillsRoot })
+      const second = await syncFactorySkills([factory("coding", { description: "Updated." })], {
+        skillsRoot,
+      })
       expect(second.removed).toEqual(["openfactories-release"])
-      const updated = await fs.readFile(path.join(skillsRoot, "openfactories-coding", "SKILL.md"), "utf8")
+      const updated = await fs.readFile(
+        path.join(skillsRoot, "openfactories-coding", "SKILL.md"),
+        "utf8",
+      )
       expect(updated).toContain("Updated.")
 
       const userDirectory = path.join(skillsRoot, "openfactories-manual")

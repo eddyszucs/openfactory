@@ -24,14 +24,9 @@ export function toRepoRelative(root: string, absolute: string): string {
   return toPosix(path.resolve(absolute))
 }
 
-export function canonicalKey(
-  value: string,
-  platform: NodeJS.Platform = process.platform,
-): string {
+export function canonicalKey(value: string, platform: NodeJS.Platform = process.platform): string {
   const resolved = path.resolve(value)
-  return platform === "win32" || platform === "darwin"
-    ? resolved.toLowerCase()
-    : resolved
+  return platform === "win32" || platform === "darwin" ? resolved.toLowerCase() : resolved
 }
 
 export function uniquePaths(values: string[]): string[] {

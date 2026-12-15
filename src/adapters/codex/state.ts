@@ -73,7 +73,12 @@ export function childParentID(sessionID: string): string | undefined {
   return index === -1 ? undefined : sessionID.slice(0, index)
 }
 
-export function registerChild(state: CodexState, childID: string, parentID: string, now: number): void {
+export function registerChild(
+  state: CodexState,
+  childID: string,
+  parentID: string,
+  now: number,
+): void {
   state.childParents.set(childID, parentID)
   state.openChildren.set(childID, now)
 }

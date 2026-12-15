@@ -1,7 +1,15 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { cleanup, explicitFactory, factoryText, workspace, writeGlobalFactory, writeRepoConfig, writeRepoFactory } from "./helpers.js"
+import {
+  cleanup,
+  explicitFactory,
+  factoryText,
+  workspace,
+  writeGlobalFactory,
+  writeRepoConfig,
+  writeRepoFactory,
+} from "./helpers.js"
 
 describe("registry", () => {
   it("lets a repo factory replace a global factory with the same id", async () => {

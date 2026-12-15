@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { buildReport } from "../src/core/report.js"
-import { Openfactories, cleanup, explicitFactory, workspace, writeGlobalFactory } from "./helpers.js"
+import {
+  cleanup,
+  explicitFactory,
+  Openfactories,
+  workspace,
+  writeGlobalFactory,
+} from "./helpers.js"
 
 describe("cross-session report", () => {
   it("groups persisted ledgers by factory and hash and shows the honesty ratio", async () => {

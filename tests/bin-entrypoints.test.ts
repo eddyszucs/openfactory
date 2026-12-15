@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 
-async function waitFor(check: () => boolean, timeoutMs = 5_000, label = "condition"): Promise<void> {
+async function waitFor(
+  check: () => boolean,
+  timeoutMs = 5_000,
+  label = "condition",
+): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (!check()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`)
@@ -24,6 +28,26 @@ describe("process entry points", () => {
     } finally {
       logSpy.mockRestore()
       process.argv = originalArgv
+    }
+  })
+
+  it("openfactories-claude-host --help prints usage without starting a daemon", async () => {
+    const originalArgv = process.argv
+    const originalExitCode = process.exitCode
+    const logs: string[] = []
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "))
+    })
+    process.argv = ["node", "openfactories-claude-host", "--help"]
+    try {
+      vi.resetModules()
+      await import("../src/bin/openfactories-claude-host.js")
+      await waitFor(() => logs.length > 0, 5_000, "Claude host usage output")
+      expect(logs.join("\n")).toContain("Usage: openfactories-claude-host --project <dir>")
+    } finally {
+      logSpy.mockRestore()
+      process.argv = originalArgv
+      process.exitCode = originalExitCode
     }
   })
 

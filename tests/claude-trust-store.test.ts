@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { startHostDaemon, type HostDaemon } from "../src/adapters/host/daemon.js"
+import { type HostDaemon, startHostDaemon } from "../src/adapters/host/daemon.js"
 import { contentHash } from "../src/core/hash.js"
 import { canonicalKey } from "../src/core/paths.js"
 import { explicitFactory, writeRepoFactory } from "./helpers.js"
@@ -56,17 +56,14 @@ async function post(
 describe("Claude trust store", () => {
   it("ignores a repository-shipped trust store and persists approvals outside the repository", async () => {
     const { root, home } = await workspace()
+    const canonicalRoot = await fs.realpath(root)
     const originalFactory = explicitFactory({ body: "Original body." })
     await writeRepoFactory(root, "coding", originalFactory)
     const factoryFile = path.join(root, ".agents", "factories", "coding", "SKILL.md")
     const firstHash = contentHash(await fs.readFile(factoryFile, "utf8"))
 
     const repoTrustPath = path.join(root, ".claude", "openfactories", "trust.json")
-    const legacyTrust = JSON.stringify(
-      { [canonicalKey(root)]: { coding: firstHash } },
-      null,
-      2,
-    )
+    const legacyTrust = JSON.stringify({ [canonicalKey(root)]: { coding: firstHash } }, null, 2)
     await fs.mkdir(path.dirname(repoTrustPath), { recursive: true })
     await fs.writeFile(repoTrustPath, legacyTrust, "utf8")
 
@@ -123,11 +120,14 @@ describe("Claude trust store", () => {
         string,
         Record<string, string>
       >
-      expect(storedTrust[canonicalKey(root)]?.coding).toBe(firstHash)
+      expect(storedTrust[canonicalKey(canonicalRoot)]?.coding).toBe(firstHash)
       expect(await fs.readFile(repoTrustPath, "utf8")).toBe(legacyTrust)
 
       const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
-      const pointer = JSON.parse(await fs.readFile(discovery, "utf8")) as { port: number; token: string }
+      const pointer = JSON.parse(await fs.readFile(discovery, "utf8")) as {
+        port: number
+        token: string
+      }
       expect(pointer.port).toBe(daemon.port)
       expect(pointer.token).toBe(daemon.token)
 
@@ -154,7 +154,7 @@ describe("Claude trust store", () => {
         string,
         Record<string, string>
       >
-      expect(updatedTrust[canonicalKey(root)]?.coding).toBe(secondHash)
+      expect(updatedTrust[canonicalKey(canonicalRoot)]?.coding).toBe(secondHash)
       expect(await fs.readFile(repoTrustPath, "utf8")).toBe(legacyTrust)
     } finally {
       await daemon.close()

@@ -1,8 +1,9 @@
-import { promises as fs } from "node:fs"
+import { type Dirent, promises as fs } from "node:fs"
 import path from "node:path"
 import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
 import {
+  assertNoSymlinkComponents,
   decodeStorageSegment,
   prepareStateDirectory,
   storageKeySegments,
@@ -25,15 +26,18 @@ function keyToFile(root: string, key: string): string {
 
 function fileToKey(root: string, file: string): string {
   const relative = path.relative(root, file).replaceAll("\\", "/")
-  const withoutExtension = relative.endsWith(".json") ? relative.slice(0, -".json".length) : relative
-  return withoutExtension
-    .split("/")
-    .map(decodeStorageSegment)
-    .join("/")
+  const withoutExtension = relative.endsWith(".json")
+    ? relative.slice(0, -".json".length)
+    : relative
+  return withoutExtension.split("/").map(decodeStorageSegment).join("/")
 }
 
-async function listJsonFiles(root: string, directory = root, output: string[] = []): Promise<string[]> {
-  let entries
+async function listJsonFiles(
+  root: string,
+  directory = root,
+  output: string[] = [],
+): Promise<string[]> {
+  let entries: Dirent[]
   try {
     entries = await fs.readdir(directory, { withFileTypes: true })
   } catch {
@@ -89,6 +93,7 @@ export class FileStorage implements Storage {
 
   async get(key: string): Promise<unknown | undefined> {
     const file = keyToFile(this.root, key)
+    await assertNoSymlinkComponents(this.root, file)
     if (this.cache.has(key)) return this.cache.get(key)
     if (this.loaded.has(key)) return undefined
     this.loaded.add(key)
@@ -104,17 +109,22 @@ export class FileStorage implements Storage {
 
   async set(key: string, value: unknown): Promise<void> {
     const file = keyToFile(this.root, key)
+    await assertNoSymlinkComponents(this.root, file)
     this.cache.set(key, value)
     this.loaded.add(key)
     try {
       await writeAtomic(file, JSON.stringify(value))
     } catch (error) {
-      this.warnWriteFailure(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, error)
+      this.warnWriteFailure(
+        `cannot write ${key} under ${this.root}; keeping it in memory for this daemon`,
+        error,
+      )
     }
   }
 
   async remove(key: string): Promise<void> {
     const file = keyToFile(this.root, key)
+    await assertNoSymlinkComponents(this.root, file)
     this.cache.delete(key)
     this.loaded.add(key)
     await fs.unlink(file).catch(() => undefined)

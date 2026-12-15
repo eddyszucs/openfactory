@@ -9,7 +9,15 @@ export type Stage = "work" | "verify" | "ship" | "review"
 
 export const STAGES: readonly Stage[] = ["work", "verify", "ship", "review"]
 
-export const OBSERVED_KINDS = ["prompt", "tool", "shell", "result", "vcs", "turn", "factory"] as const
+export const OBSERVED_KINDS = [
+  "prompt",
+  "tool",
+  "shell",
+  "result",
+  "vcs",
+  "turn",
+  "factory",
+] as const
 export type ObservedKind = (typeof OBSERVED_KINDS)[number]
 
 export const PREDICATE_KINDS = ["tool", "shell", "shell.result", "vcs"] as const
@@ -397,11 +405,7 @@ export interface CoreHost {
   registryChanged?(): Promise<void>
   /** The effort made when the plugin wants a structured answer. Optional. */
   form?: {
-    create(
-      sessionID: string,
-      title: string,
-      fields: FormField[],
-    ): Promise<{ id: string }>
+    create(sessionID: string, title: string, fields: FormField[]): Promise<{ id: string }>
     onReply(
       sessionID: string,
       handler: (formID: string, answer: Record<string, unknown>) => Promise<void>,

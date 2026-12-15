@@ -43,6 +43,11 @@ openfactories/
     index.ts                default export: V2 Plugin.define + V1 server() in one object
     cli.ts                  host-free `openfactories check` bin entry
     core/                   harness-neutral; imports nothing from any harness
+      openfactories.ts      engine entrypoint: event intake, trigger decisions, tools and turn end
+      commands/             cohesive `/factory` command helpers (session, format, check, metafactory)
+      evidence.ts           bounded, redacted observation evidence helpers
+      decision.ts           trigger decision log record assembly
+      injection.ts          last-injection and injection decision detail helpers
       factory/              parse, lint, hash, registry (two layers), snapshot
       triggers/             intent matcher, state predicates, engage predicates, event normalizer
       ledger/               runs per session, state machine, evidence, reminder policy
@@ -56,9 +61,16 @@ openfactories/
       opencode-v2.ts        ctx -> core
       opencode-v1.ts        hooks -> core
       claude/
-        register.ts         self-contained hooks module -> host daemon
+        register.ts         self-contained hooks module -> host daemon (no runtime imports)
+        types.ts            type-only declarations erased from the built hooks module
+        events.generated.ts generated observed event builders (never edit by hand)
       codex/
         adapter.ts          Codex hooks -> core
+        protocol.ts         public adapter result, option and session types
+        payload.ts          Codex payload parsing, normalization and extraction
+        tools.ts            Codex tool names, matching and user-command gating
+        hook-output.ts      context output text and injection fingerprint
+        commands.ts         `factory_command` execution
         daemon.ts           loopback daemon for hooks/MCP
         discovery.ts        daemon discovery file and lock
         mcp.ts              stdio MCP server

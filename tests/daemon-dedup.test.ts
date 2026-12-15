@@ -33,12 +33,27 @@ describe("EXT-2 shared observed parsing", () => {
       extra: "dropped",
     },
     { kind: "shell", sessionID: "s1", callID: "c1", command: "ls", cwd: "/repo", extra: true },
-    { kind: "result", sessionID: "s1", callID: "c1", command: "npm test", exit: 0, output: "ok", extra: true },
+    {
+      kind: "result",
+      sessionID: "s1",
+      callID: "c1",
+      command: "npm test",
+      exit: 0,
+      output: "ok",
+      extra: true,
+    },
     { kind: "vcs", sessionID: "s1", dirty: false, branch: "main", extra: true },
     { kind: "turn", sessionID: "s1", phase: "start", extra: true },
     { kind: "turn", sessionID: "s1", phase: "end", outcome: "continue", extra: true },
     { kind: "factory", sessionID: "s1", factoryID: "coding", action: "load", extra: true },
-    { kind: "factory", sessionID: "s1", factoryID: "coding", action: "step", detail: "1 done", extra: true },
+    {
+      kind: "factory",
+      sessionID: "s1",
+      factoryID: "coding",
+      action: "step",
+      detail: "1 done",
+      extra: true,
+    },
   ]
 
   const invalidPayloads: unknown[] = [
@@ -55,7 +70,14 @@ describe("EXT-2 shared observed parsing", () => {
     { kind: "tool", sessionID: "s1", callID: "c1", tool: "Read", phase: "before", status: "other" },
     { kind: "tool", sessionID: "s1", callID: "c1", tool: "Read", phase: "before", paths: ["a", 2] },
     { kind: "shell", sessionID: "s1", callID: "c1", command: "ls" },
-    { kind: "result", sessionID: "s1", callID: "c1", command: "ls", exit: Number.NaN, output: "ok" },
+    {
+      kind: "result",
+      sessionID: "s1",
+      callID: "c1",
+      command: "ls",
+      exit: Number.NaN,
+      output: "ok",
+    },
     { kind: "result", sessionID: "s1", callID: "c1", command: "ls", exit: 0 },
     { kind: "vcs", sessionID: "s1", dirty: "no", branch: "main" },
     { kind: "turn", sessionID: "s1", phase: "middle" },
@@ -88,7 +110,12 @@ describe("EXT-2 shared observed parsing", () => {
   })
 
   it("omits an empty prompt messageID and keeps a non-empty one", () => {
-    const withoutMessage = sharedParseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "user" })
+    const withoutMessage = sharedParseObserved({
+      kind: "prompt",
+      sessionID: "s1",
+      text: "hi",
+      origin: "user",
+    })
     const emptyMessage = sharedParseObserved({
       kind: "prompt",
       sessionID: "s1",
@@ -132,7 +159,10 @@ describe("EXT-2 shared file storage", () => {
         expect(first.next).toBe("ledger/b")
 
         const second = await storage.scan!({ prefix: "ledger/", limit: 10, after: first.next })
-        expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/c", "ledger/parent#agent:child"])
+        expect(second.entries.map((entry) => entry.key)).toEqual([
+          "ledger/c",
+          "ledger/parent#agent:child",
+        ])
         expect(second.entries[1]?.value).toEqual({ value: "child" })
         expect(second.next).toBeUndefined()
 
@@ -160,7 +190,10 @@ describe("EXT-2 shared file storage", () => {
       }
       await storage.set("ledger/parent#agent:child", { child: true })
       const first = await storage.scan({ prefix: "ledger/", limit: 2 })
-      expect(first.entries.map((entry) => entry.key)).toEqual(["ledger/parent#agent:child", "ledger/s1"])
+      expect(first.entries.map((entry) => entry.key)).toEqual([
+        "ledger/parent#agent:child",
+        "ledger/s1",
+      ])
       expect(first.next).toBe("ledger/s1")
       const second = await storage.scan({ prefix: "ledger/", limit: 2, after: first.next })
       expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/s2", "ledger/s3"])

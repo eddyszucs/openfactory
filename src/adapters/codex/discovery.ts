@@ -55,7 +55,10 @@ export function resolveDataDirectory(
 }
 
 export function projectHash(projectDirectory: string): string {
-  return createHash("sha256").update(canonicalKey(projectDirectory), "utf8").digest("hex").slice(0, 16)
+  return createHash("sha256")
+    .update(canonicalKey(projectDirectory), "utf8")
+    .digest("hex")
+    .slice(0, 16)
 }
 
 export function discoveryPath(dataDirectory: string): string {
@@ -74,7 +77,10 @@ export function baseUrl(discovery: Pick<Discovery, "port">): string {
   return `http://127.0.0.1:${discovery.port}`
 }
 
-export function isDiscovery(value: unknown, onWarning?: (message: string) => void): value is Discovery {
+export function isDiscovery(
+  value: unknown,
+  onWarning?: (message: string) => void,
+): value is Discovery {
   if (!value || typeof value !== "object") return false
   const record = value as Record<string, unknown>
   if (
@@ -95,7 +101,9 @@ export function isDiscovery(value: unknown, onWarning?: (message: string) => voi
         : record.version === undefined
           ? "missing"
           : String(record.version)
-    onWarning?.(`daemon discovery version mismatch: found ${found}, expected ${VERSION}; connecting anyway`)
+    onWarning?.(
+      `daemon discovery version mismatch: found ${found}, expected ${VERSION}; connecting anyway`,
+    )
   }
   return true
 }
@@ -108,7 +116,10 @@ export async function readDiscovery(
     const text = await fs.readFile(discoveryPath(dataDirectory), "utf8")
     const value: unknown = JSON.parse(text)
     if (!isDiscovery(value, onWarning)) return undefined
-    return { ...value, dataDirectory: typeof value.dataDirectory === "string" ? value.dataDirectory : dataDirectory }
+    return {
+      ...value,
+      dataDirectory: typeof value.dataDirectory === "string" ? value.dataDirectory : dataDirectory,
+    }
   } catch {
     return undefined
   }
@@ -119,7 +130,10 @@ export async function writeDiscovery(discovery: Discovery): Promise<void> {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 })
   const target = discoveryPath(directory)
   const temporary = `${target}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(temporary, JSON.stringify(discovery, null, 2), { encoding: "utf8", mode: 0o600 })
+  await fs.writeFile(temporary, JSON.stringify(discovery, null, 2), {
+    encoding: "utf8",
+    mode: 0o600,
+  })
   await fs.rename(temporary, target)
 }
 
@@ -169,7 +183,12 @@ export function requestJson(
       {
         method,
         headers: {
-          ...(payload === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) }),
+          ...(payload === undefined
+            ? {}
+            : {
+                "content-type": "application/json",
+                "content-length": String(Buffer.byteLength(payload)),
+              }),
           ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
         },
       },
@@ -224,7 +243,11 @@ export interface EnsureDaemonOptions {
   allowSpawn?: boolean
   timeoutMs?: number
   /** Test seam. Returns a child process, or undefined when spawning failed. */
-  spawnDaemon?: (context: { projectDirectory: string; dataDirectory: string; env: NodeJS.ProcessEnv }) => ChildProcess | undefined
+  spawnDaemon?: (context: {
+    projectDirectory: string
+    dataDirectory: string
+    env: NodeJS.ProcessEnv
+  }) => ChildProcess | undefined
 }
 
 export interface EnsureDaemonResult {
@@ -335,7 +358,11 @@ export async function ensureDaemon(options: EnsureDaemonOptions): Promise<Ensure
   } else {
     try {
       const spawnFn = options.spawnDaemon ?? defaultSpawn
-      const child = spawnFn({ projectDirectory: options.projectDirectory, dataDirectory: options.dataDirectory, env })
+      const child = spawnFn({
+        projectDirectory: options.projectDirectory,
+        dataDirectory: options.dataDirectory,
+        env,
+      })
       if (child) {
         const deadline = Date.now() + timeoutMs
         while (Date.now() < deadline) {

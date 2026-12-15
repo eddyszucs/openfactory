@@ -4,7 +4,10 @@ import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { runHostCli } from "../src/adapters/host/host-cli.js"
 
-async function withFakeStdin<T>(value: { isTTY?: boolean; chunks?: string[] }, action: () => Promise<T>): Promise<T> {
+async function withFakeStdin<T>(
+  value: { isTTY?: boolean; chunks?: string[] },
+  action: () => Promise<T>,
+): Promise<T> {
   const descriptor = Object.getOwnPropertyDescriptor(process, "stdin")
   const chunks = [...(value.chunks ?? [])]
   const fake = {
@@ -46,8 +49,10 @@ describe("host-cli entrypoint", () => {
       expect(code).toBe(0)
 
       const explicitDiscovery = path.join(base, "missing-daemon.json")
-      const missingCode = await withFakeStdin({ chunks: ['{"session_id":"s1","cwd":"ignored"}'] }, () =>
-        runHostCli(["session-end", `--project=${project}`, `--discovery=${explicitDiscovery}`]),
+      const missingCode = await withFakeStdin(
+        { chunks: ['{"session_id":"s1","cwd":"ignored"}'] },
+        () =>
+          runHostCli(["session-end", `--project=${project}`, `--discovery=${explicitDiscovery}`]),
       )
       expect(missingCode).toBe(0)
     } finally {
