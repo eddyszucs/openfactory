@@ -1,7 +1,7 @@
 import { parse as parseYaml } from "yaml"
 import { contentHash } from "../hash.js"
 import { isMachineAbsolutePath } from "../paths.js"
-import { compilePattern } from "../regex.js"
+import { compilePattern, MAX_PATTERN_LENGTH } from "../regex.js"
 import { estimateTokens } from "../text.js"
 import { redactSecrets } from "../redact.js"
 import type {
@@ -128,12 +128,25 @@ function parsePathSpec(value: unknown): Predicate["path"] | undefined {
   return { include, exclude }
 }
 
-function parseRequirement(value: unknown): Requirement | undefined {
+function parseRequirement(
+  value: unknown,
+  where: string,
+  findings: LintFinding[],
+): Requirement | undefined {
   if (!isRecord(value) || !isRecord(value.vcs)) return undefined
   const vcs = value.vcs
   const requirement: Requirement = { vcs: {} }
   if (typeof vcs.dirty === "boolean") requirement.vcs!.dirty = vcs.dirty
-  if (typeof vcs.branch === "string") requirement.vcs!.branch = vcs.branch
+  if (typeof vcs.branch === "string") {
+    requirement.vcs!.branch = vcs.branch
+    if (vcs.branch.length > MAX_PATTERN_LENGTH) {
+      findings.push({
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.vcs.branch is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
+      })
+    }
+  }
   return requirement
 }
 
@@ -188,13 +201,21 @@ export function parsePredicate(
       findings.push({ level: "error", rule: "trigger-pattern", message: `${where}.${key} must be a string` })
       continue
     }
-    const compiled = compilePattern(pattern)
-    if ("error" in compiled) {
+    if (pattern.length > MAX_PATTERN_LENGTH) {
       findings.push({
-        level: "error",
-        rule: "trigger-pattern",
-        message: `${where}.${key} is not a valid regular expression: ${compiled.error}`,
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.${key} is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
       })
+    } else {
+      const compiled = compilePattern(pattern)
+      if ("error" in compiled) {
+        findings.push({
+          level: "error",
+          rule: "trigger-pattern",
+          message: `${where}.${key} is not a valid regular expression: ${compiled.error}`,
+        })
+      }
     }
     predicate[key] = pattern
   }
@@ -231,7 +252,7 @@ export function parsePredicate(
     } else {
       const requirements: Requirement[] = []
       for (const [index, entry] of value.require.entries()) {
-        const requirement = parseRequirement(entry)
+        const requirement = parseRequirement(entry, `${where}.require[${index}]`, findings)
         if (!requirement) {
           findings.push({
             level: "error",
@@ -274,6 +295,13 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
     const regex = asString(value.regex)
     if (!regex) {
       findings.push({ level: "error", rule: "intent-regex", message: `${where}.regex must be a string` })
+    } else if (regex.length > MAX_PATTERN_LENGTH) {
+      findings.push({
+        level: "warning",
+        rule: "pattern-length",
+        message: `${where}.regex is longer than ${MAX_PATTERN_LENGTH} characters and will not be compiled`,
+      })
+      rule.regex = regex
     } else {
       const compiled = compilePattern(regex)
       if ("error" in compiled) {
@@ -291,6 +319,14 @@ function parseIntent(value: unknown, where: string, findings: LintFinding[]): In
       findings.push({ level: "error", rule: "intent-exclude", message: `${where}.exclude must be a string array` })
     } else {
       for (const pattern of exclude) {
+        if (pattern.length > MAX_PATTERN_LENGTH) {
+          findings.push({
+            level: "warning",
+            rule: "pattern-length",
+            message: `${where}.exclude contains a pattern longer than ${MAX_PATTERN_LENGTH} characters that will not be compiled`,
+          })
+          continue
+        }
         const compiled = compilePattern(pattern)
         if ("error" in compiled) {
           findings.push({

@@ -1,3 +1,5 @@
+export const MAX_PATTERN_LENGTH = 512
+
 export interface CompiledPattern {
   regex: RegExp
   source: string
@@ -9,6 +11,9 @@ export interface CompiledPattern {
  * does not understand, and turns it into native flags.
  */
 export function compilePattern(pattern: string): CompiledPattern | { error: string } {
+  if (pattern.length > MAX_PATTERN_LENGTH) {
+    return { error: `pattern is longer than ${MAX_PATTERN_LENGTH} characters` }
+  }
   try {
     let flags = ""
     let source = pattern
