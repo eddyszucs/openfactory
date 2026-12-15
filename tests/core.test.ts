@@ -520,3 +520,73 @@ describe("factory tools", () => {
     }
   })
 })
+
+describe("prototype safety", () => {
+  it("treats prototype-chain ids as unknown without polluting Object.prototype", async () => {
+    const { root, home, core } = await workspace()
+    try {
+      await writeGlobalFactory(home, "coding", explicitFactory({ name: "Coding" }))
+      await core.command("coding", "s1")
+
+      let stepProto: Awaited<ReturnType<typeof core.factoryStep>> | undefined
+      let stepProtoError: unknown
+      try {
+        stepProto = await core.factoryStep({ factory: "__proto__", step: 1, status: "done" }, "s1")
+      } catch (error) {
+        stepProtoError = error
+      }
+
+      let stepConstructor: Awaited<ReturnType<typeof core.factoryStep>> | undefined
+      let stepConstructorError: unknown
+      try {
+        stepConstructor = await core.factoryStep({ factory: "constructor", step: 1, status: "done" }, "s1")
+      } catch (error) {
+        stepConstructorError = error
+      }
+
+      let offProto: Awaited<ReturnType<typeof core.command>> | undefined
+      let offProtoError: unknown
+      try {
+        offProto = await core.command("off __proto__", "s1")
+      } catch (error) {
+        offProtoError = error
+      }
+
+      let offConstructor: Awaited<ReturnType<typeof core.command>> | undefined
+      let offConstructorError: unknown
+      try {
+        offConstructor = await core.command("off constructor", "s1")
+      } catch (error) {
+        offConstructorError = error
+      }
+
+      expect(({} as Record<string, unknown>).state).toBeUndefined()
+      expect(({} as Record<string, unknown>).outcome).toBeUndefined()
+      expect(({} as Record<string, unknown>).engaged).toBeUndefined()
+      expect(core.getLedger("s1")?.runs.coding.state).not.toBe("closed")
+
+      expect(stepProtoError).toBeUndefined()
+      expect(stepProto).toEqual({
+        content: 'No factory "__proto__" active. Active: coding.',
+        isError: true,
+      })
+      expect(stepConstructorError).toBeUndefined()
+      expect(stepConstructor).toEqual({
+        content: 'No factory "constructor" active. Active: coding.',
+        isError: true,
+      })
+      expect(offProtoError).toBeUndefined()
+      expect(offProto).toEqual({ output: 'No factory "__proto__" active. Active: coding.' })
+      expect(offConstructorError).toBeUndefined()
+      expect(offConstructor).toEqual({ output: 'No factory "constructor" active. Active: coding.' })
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).state
+      delete (Object.prototype as Record<string, unknown>).outcome
+      delete (Object.prototype as Record<string, unknown>).engaged
+      delete (Object as unknown as Record<string, unknown>).state
+      delete (Object as unknown as Record<string, unknown>).outcome
+      delete (Object as unknown as Record<string, unknown>).engaged
+      await cleanup({ root })
+    }
+  })
+})

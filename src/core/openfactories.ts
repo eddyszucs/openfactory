@@ -741,7 +741,7 @@ export class Openfactories {
   private resolveRun(ledger: SessionLedger, id?: string): { run?: Run; error?: string } {
     const live = orderedRuns(ledger).filter((run) => run.state === "active" || run.state === "pending")
     if (id) {
-      const run = ledger.runs[id]
+      const run = Object.hasOwn(ledger.runs, id) ? ledger.runs[id] : undefined
       if (!run) {
         const ids = Object.keys(ledger.runs)
         return { error: `No factory "${id}" active. Active: ${ids.join(", ") || "none"}.` }
