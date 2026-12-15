@@ -13,10 +13,21 @@
  */
 
 import type { Observed } from "../../core/types.js"
+import type {
+  AdapterState,
+  ClaudeModOptions,
+  Connection,
+  DiscoveryFile,
+  FormField,
+  Hook,
+  InjectionState,
+  ModApi,
+  ModEvent,
+  ModNext,
+  On,
+} from "./types.js"
 
-type ModApi = any
-type ModEvent = any
-type ModNext = any
+export type { AdapterState, ClaudeModOptions, Transport } from "./types.js"
 
 /**
  * Type-check an `Observed` event body against the core union without adding a
@@ -26,36 +37,6 @@ type ModNext = any
 function observed(event: Observed): Observed {
   return event
 }
-
-export type Transport = (path: string, body: Record<string, unknown>) => Promise<any>
-
-export interface ClaudeModOptions {
-  debug?: boolean
-  maxBlockTokens?: number
-  maxReminders?: number
-  maxTraceEvents?: number
-  samplePrompts?: string[]
-  generateSkills?: boolean
-  promptContextFallback?: boolean
-  perRequestInjection?: boolean
-  immediateCommands?: boolean
-  idleMinutes?: number
-  transport?: Transport
-  now?: () => number
-  randomID?: () => string
-  [key: string]: unknown
-}
-
-interface Registration {
-  catch(handler: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
-}
-
-interface On {
-  (event: string, hook: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
-  (event: string, matcher: Record<string, unknown>, hook: ($: ModApi, event: ModEvent, next: ModNext) => any): Registration
-}
-
-type Hook = ($: ModApi, event: ModEvent, next: ModNext) => any
 
 /**
  * Wrap a hook body in its fail-open fallback. Keeping the try/catch inside the
@@ -91,41 +72,6 @@ function failOpenOnce(body: Hook): Hook {
   }
 }
 
-interface Connection {
-  port: number
-  token: string
-  baseURL: string
-  projectRoot: string
-}
-
-interface InjectionState {
-  text: string
-  active: string[]
-  dirty: boolean
-  breakCache: boolean
-  known: boolean
-}
-
-interface DiscoveryFile {
-  port?: unknown
-  token?: unknown
-  project?: unknown
-}
-
-export interface AdapterState {
-  options: ClaudeModOptions
-  connections: Map<string, Promise<Connection>>
-  failedUntil: Map<string, number>
-  injections: Map<string, InjectionState>
-  roots: Map<string, string>
-  directories: Map<string, string>
-  childTurns: Map<string, number>
-  offers: Map<string, boolean>
-  pendingReminders: Map<string, string>
-  toolsRegistered: Set<string>
-  commandsRegistered: Set<string>
-}
-
 const TOOL_STEP = "mcp__openfactories__factory_step"
 const TOOL_SHOW = "mcp__openfactories__factory_show"
 const TOOL_BRIEF = "mcp__openfactories__factory_brief"
@@ -133,7 +79,8 @@ const SECTION_ID = "openfactories:playbook"
 const TOOL_DESCRIPTION =
   "Only meaningful while an Openfactories playbook block is active in this conversation. "
 
-const REMINDER_REFUSED = /(stopped and nobody has sent input since|was removed from the queue before it ran)/i
+const REMINDER_REFUSED =
+  /(stopped and nobody has sent input since|was removed from the queue before it ran)/i
 const LAUNCH_FAILURE_COOLDOWN_MS = 30_000
 
 function stateFor(options: ClaudeModOptions): AdapterState {
@@ -187,7 +134,12 @@ async function debugFor($: ModApi, options: ClaudeModOptions): Promise<boolean> 
 
 const TOKEN_ENV = "OPENFACTORIES_DAEMON_TOKEN"
 
-function daemonArguments(root: string, script: string, options: ClaudeModOptions, debug: boolean): string[] {
+function daemonArguments(
+  root: string,
+  script: string,
+  options: ClaudeModOptions,
+  debug: boolean,
+): string[] {
   const argv = [
     "node",
     script,
@@ -216,7 +168,11 @@ function daemonArguments(root: string, script: string, options: ClaudeModOptions
     argv.push("--sample-prompts", JSON.stringify(options.samplePrompts))
   }
   if (options.generateSkills === true) argv.push("--generate-skills")
-  if (typeof options.idleMinutes === "number" && Number.isFinite(options.idleMinutes) && options.idleMinutes > 0) {
+  if (
+    typeof options.idleMinutes === "number" &&
+    Number.isFinite(options.idleMinutes) &&
+    options.idleMinutes > 0
+  ) {
     argv.push("--idle-ms", String(Math.round(options.idleMinutes * 60_000)))
   }
   return argv
@@ -227,14 +183,16 @@ function randomHex(bytes: number): string {
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     crypto.getRandomValues(buffer)
   } else {
-    for (let index = 0; index < buffer.length; index += 1) buffer[index] = Math.floor(Math.random() * 256)
+    for (let index = 0; index < buffer.length; index += 1)
+      buffer[index] = Math.floor(Math.random() * 256)
   }
   return [...buffer].map((value) => value.toString(16).padStart(2, "0")).join("")
 }
 
 function newID(options: ClaudeModOptions): string {
   if (options.randomID) return options.randomID()
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID()
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    return crypto.randomUUID()
   return `call-${randomHex(8)}`
 }
 
@@ -280,7 +238,11 @@ async function sessionRoot($: ModApi, state: AdapterState, sessionID: string): P
   return value
 }
 
-async function sessionDirectory($: ModApi, state: AdapterState, sessionID: string): Promise<string> {
+async function sessionDirectory(
+  $: ModApi,
+  state: AdapterState,
+  sessionID: string,
+): Promise<string> {
   const cached = state.directories.get(sessionID)
   if (cached) return cached
   let directory: string | undefined
@@ -301,7 +263,14 @@ function childSessionID(sessionID: string, agentID: unknown): string {
 function markDirty(state: AdapterState, sessionID: string): void {
   const current = state.injections.get(sessionID)
   if (current) state.injections.set(sessionID, { ...current, dirty: true })
-  else state.injections.set(sessionID, { text: "", active: [], dirty: true, breakCache: false, known: false })
+  else
+    state.injections.set(sessionID, {
+      text: "",
+      active: [],
+      dirty: true,
+      breakCache: false,
+      known: false,
+    })
 }
 
 async function readDiscovery($: ModApi, file: string): Promise<Connection | undefined> {
@@ -333,31 +302,39 @@ async function healthy($: ModApi, connection: Connection, root: string): Promise
     const projects = Array.isArray(payload.projects) ? payload.projects : []
     if (projects.length === 0) return true
     const expected = normalizeRoot(root).toLowerCase()
-    return projects.some((project) => typeof project === "string" && normalizeRoot(project).toLowerCase() === expected)
+    return projects.some(
+      (project) => typeof project === "string" && normalizeRoot(project).toLowerCase() === expected,
+    )
   } catch {
     return false
   }
 }
 
-async function launchDaemon($: ModApi, root: string, options: ClaudeModOptions): Promise<Connection> {
+async function launchDaemon(
+  $: ModApi,
+  root: string,
+  options: ClaudeModOptions,
+): Promise<Connection> {
   const existing = await readDiscovery($, discoveryPath(root))
   if (existing && (await healthy($, existing, root))) return existing
 
-  const environment = await $.process.hookEnv().catch(() => ({} as Record<string, string>))
+  const environment = await $.process.hookEnv().catch(() => ({}) as Record<string, string>)
   const script = daemonScript(environment.CLAUDE_PLUGIN_ROOT)
   const token = randomHex(32)
   const debug = await debugFor($, options)
   const argv = daemonArguments(root, script, options, debug)
 
-  const result = await $.process.run(argv, {
-    cwd: root,
-    timeoutMs: 20_000,
-    env: { [TOKEN_ENV]: token },
-  }).catch((error: unknown) => ({
-    exitCode: 1,
-    stdout: "",
-    stderr: String((error as Error)?.message ?? error),
-  }))
+  const result = await $.process
+    .run(argv, {
+      cwd: root,
+      timeoutMs: 20_000,
+      env: { [TOKEN_ENV]: token },
+    })
+    .catch((error: unknown) => ({
+      exitCode: 1,
+      stdout: "",
+      stderr: String((error as Error)?.message ?? error),
+    }))
   const match = /OPENFACTORIES_DAEMON\s+(\{[^\n]*\})/.exec(String(result.stdout ?? ""))
   if (match?.[1]) {
     try {
@@ -437,7 +414,9 @@ async function postToDaemon(
       timeoutMs: 5_000,
     })
     if (!response.ok) {
-      throw new Error(`Openfactories host answered ${response.status}: ${String(response.text).slice(0, 300)}`)
+      throw new Error(
+        `Openfactories host answered ${response.status}: ${String(response.text).slice(0, 300)}`,
+      )
     }
     const payload = JSON.parse(String(response.text)) as { ok?: unknown; error?: unknown }
     if (payload.ok !== true) throw new Error(String(payload.error ?? "Openfactories host failed"))
@@ -477,7 +456,9 @@ async function refreshInjection(
   const injection = response?.injection
   const text = typeof injection?.text === "string" ? injection.text : ""
   const active = Array.isArray(injection?.activeFactoryIDs)
-    ? injection.activeFactoryIDs.filter((value: unknown): value is string => typeof value === "string")
+    ? injection.activeFactoryIDs.filter(
+        (value: unknown): value is string => typeof value === "string",
+      )
     : []
   const previous = state.injections.get(sessionID)
   const activeChanged = !previous || previous.active.join("\u0000") !== active.join("\u0000")
@@ -514,8 +495,10 @@ async function submitReminder(
 ): Promise<void> {
   try {
     const result = await $.prompt.submit({ text })
-    const drop = result && typeof result === "object" ? (result as { drop?: unknown }).drop : undefined
-    if (typeof drop === "string" && REMINDER_REFUSED.test(drop)) state.pendingReminders.set(sessionID, text)
+    const drop =
+      result && typeof result === "object" ? (result as { drop?: unknown }).drop : undefined
+    if (typeof drop === "string" && REMINDER_REFUSED.test(drop))
+      state.pendingReminders.set(sessionID, text)
   } catch (error) {
     if (REMINDER_REFUSED.test(String((error as Error)?.message ?? error))) {
       state.pendingReminders.set(sessionID, text)
@@ -532,7 +515,16 @@ function flushPendingReminder($: ModApi, state: AdapterState, sessionID: string)
 
 function pathsFromEvent(event: Record<string, unknown>): string[] {
   const values: unknown[] = []
-  for (const key of ["file_path", "filePath", "path", "file", "files", "paths", "pattern", "notebook_path"]) {
+  for (const key of [
+    "file_path",
+    "filePath",
+    "path",
+    "file",
+    "files",
+    "paths",
+    "pattern",
+    "notebook_path",
+  ]) {
     if (key in event) values.push(event[key])
   }
   const paths: string[] = []
@@ -573,7 +565,14 @@ function limitedMetadata(value: unknown): unknown {
 function toolInput(event: Record<string, unknown>): Record<string, unknown> {
   const input: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(event)) {
-    if (key === "tool" || key === "tool_use_id" || key === "agentId" || key === "consent" || key === "requestMeta") continue
+    if (
+      key === "tool" ||
+      key === "tool_use_id" ||
+      key === "agentId" ||
+      key === "consent" ||
+      key === "requestMeta"
+    )
+      continue
     input[key] = value
   }
   return input
@@ -609,16 +608,6 @@ function resultStatus(result: any): "completed" | "error" {
   return "completed"
 }
 
-interface FormField {
-  key: string
-  title?: string
-  description?: string
-  type?: string
-  required?: boolean
-  options?: { label: string; value: string }[]
-  default?: string | string[] | boolean | number
-}
-
 async function askInterview(
   $: ModApi,
   state: AdapterState,
@@ -649,7 +638,11 @@ async function askInterview(
           .split(",")
           .map((entry) => entry.trim())
           .filter(Boolean)
-          .map((entry) => options.find((option) => option.label === entry || option.value === entry)?.value ?? entry)
+          .map(
+            (entry) =>
+              options.find((option) => option.label === entry || option.value === entry)?.value ??
+              entry,
+          )
         answer = values.join(", ")
       } else {
         answer = String(await $.ui.ask(question))
@@ -682,126 +675,202 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
 
   // Own tools answer in place, so the general tool observer below never counts
   // their calls as evidence for the playbook they report on.
-  on("tool.call", { tool: "mcp__openfactories__factory_step" }, failOpen(async ($: ModApi, event: ModEvent) => {
-    const rawSessionID = await sessionIDOf($)
-    if (typeof event.agentId === "string") {
-      return {
-        deny: "factory_step is not available in a subagent. Report the step and its evidence to the parent instead.",
+  on(
+    "tool.call",
+    { tool: "mcp__openfactories__factory_step" },
+    failOpen(
+      async ($: ModApi, event: ModEvent) => {
+        const rawSessionID = await sessionIDOf($)
+        if (typeof event.agentId === "string") {
+          return {
+            deny: "factory_step is not available in a subagent. Report the step and its evidence to the parent instead.",
+          }
+        }
+        try {
+          const response = await callHost(
+            "/tool/factory_step",
+            {
+              sessionID: rawSessionID,
+              input: {
+                factory: event.factory,
+                step: Number(event.step),
+                status: event.status,
+                note: event.note,
+              },
+            },
+            $,
+            state,
+          )
+          if (response.isError) return { deny: String(response.content) }
+          let content = String(response.content)
+          const refreshed = await refreshInjection($, state, rawSessionID).catch(() => undefined)
+          if (refreshed?.text) content = `${content}\n\n${refreshed.text}`
+          return { result: content }
+        } catch (error) {
+          return {
+            deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}`,
+          }
+        }
+      },
+      async (_$: ModApi, event: ModEvent, next: ModNext) => {
+        if (next?.called) return next(event)
+        return { deny: "Openfactories failed, so the factory step was not recorded." }
+      },
+    ),
+  )
+
+  on(
+    "tool.call",
+    { tool: "mcp__openfactories__factory_show" },
+    failOpen(
+      async ($: ModApi, event: ModEvent) => {
+        const sessionID = await sessionIDOf($)
+        if (typeof event.agentId === "string") {
+          return {
+            deny: "factory_show is not available in a subagent. Ask the parent for the playbook.",
+          }
+        }
+        try {
+          const response = await callHost(
+            "/tool/factory_show",
+            { sessionID, input: { factory: event.factory } },
+            $,
+            state,
+          )
+          if (response.isError) return { deny: String(response.content) }
+          markDirty(state, sessionID)
+          return { result: String(response.content) }
+        } catch (error) {
+          return {
+            deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}`,
+          }
+        }
+      },
+      async (_$: ModApi, event: ModEvent, next: ModNext) => {
+        if (next?.called) return next(event)
+        return { deny: "Openfactories failed, so the full playbook could not be returned." }
+      },
+    ),
+  )
+
+  on(
+    "tool.call",
+    { tool: "mcp__openfactories__factory_brief" },
+    failOpen(
+      async ($: ModApi, event: ModEvent) => {
+        const sessionID = await sessionIDOf($)
+        if (typeof event.agentId === "string") {
+          return { deny: "factory_brief is for the parent. Use the brief it gave you." }
+        }
+        try {
+          const response = await callHost(
+            "/tool/factory_brief",
+            { sessionID, input: { factory: event.factory } },
+            $,
+            state,
+          )
+          if (response.isError) return { deny: String(response.content) }
+          return { result: String(response.content) }
+        } catch (error) {
+          return {
+            deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}`,
+          }
+        }
+      },
+      async (_$: ModApi, event: ModEvent, next: ModNext) => {
+        if (next?.called) return next(event)
+        return { deny: "Openfactories failed, so the delegation brief could not be returned." }
+      },
+    ),
+  )
+
+  on(
+    "tool.call",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const tool = String(event.tool ?? "")
+      if (tool === TOOL_STEP || tool === TOOL_SHOW || tool === TOOL_BRIEF) return next(event)
+
+      const rawSessionID = await sessionIDOf($)
+      const sessionID = childSessionID(rawSessionID, event.agentId)
+      const callID =
+        typeof event.tool_use_id === "string" && event.tool_use_id !== ""
+          ? event.tool_use_id
+          : newID(options)
+      const paths = pathsFromEvent(event)
+      const input = limitedInput(toolInput(event))
+      const command =
+        typeof event.command === "string"
+          ? event.command
+          : typeof input.command === "string"
+            ? input.command
+            : undefined
+      const isShell =
+        tool.toLowerCase() === "bash" ||
+        tool.toLowerCase() === "sh" ||
+        tool.toLowerCase() === "shell"
+      const cwd =
+        typeof event.cwd === "string" && event.cwd !== ""
+          ? event.cwd
+          : await sessionDirectory($, state, rawSessionID)
+      const name = tool === "Bash" ? "bash" : tool === "Task" || tool === "Agent" ? "task" : tool
+
+      try {
+        await callHost(
+          "/event",
+          observed({
+            kind: "tool",
+            sessionID,
+            callID,
+            tool: name,
+            phase: "before",
+            paths,
+            input,
+          }),
+          $,
+          state,
+        )
+        if (isShell && command) {
+          await callHost(
+            "/event",
+            observed({ kind: "shell", sessionID, callID, command, cwd }),
+            $,
+            state,
+          )
+        }
+      } catch {
+        // Evidence is best effort; the tool must still run.
       }
-    }
-    try {
-      const response = await callHost(
-        "/tool/factory_step",
-        {
-          sessionID: rawSessionID,
-          input: {
-            factory: event.factory,
-            step: Number(event.step),
-            status: event.status,
-            note: event.note,
-          },
-        },
-        $,
-        state,
-      )
-      if (response.isError) return { deny: String(response.content) }
-      let content = String(response.content)
-      const refreshed = await refreshInjection($, state, rawSessionID).catch(() => undefined)
-      if (refreshed?.text) content = `${content}\n\n${refreshed.text}`
-      return { result: content }
-    } catch (error) {
-      return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
-    }
-  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
-    if (next?.called) return next(event)
-    return { deny: "Openfactories failed, so the factory step was not recorded." }
-  }))
 
-  on("tool.call", { tool: "mcp__openfactories__factory_show" }, failOpen(async ($: ModApi, event: ModEvent) => {
-    const sessionID = await sessionIDOf($)
-    if (typeof event.agentId === "string") {
-      return { deny: "factory_show is not available in a subagent. Ask the parent for the playbook." }
-    }
-    try {
-      const response = await callHost(
-        "/tool/factory_show",
-        { sessionID, input: { factory: event.factory } },
-        $,
-        state,
-      )
-      if (response.isError) return { deny: String(response.content) }
-      markDirty(state, sessionID)
-      return { result: String(response.content) }
-    } catch (error) {
-      return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
-    }
-  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
-    if (next?.called) return next(event)
-    return { deny: "Openfactories failed, so the full playbook could not be returned." }
-  }))
-
-  on("tool.call", { tool: "mcp__openfactories__factory_brief" }, failOpen(async ($: ModApi, event: ModEvent) => {
-    const sessionID = await sessionIDOf($)
-    if (typeof event.agentId === "string") {
-      return { deny: "factory_brief is for the parent. Use the brief it gave you." }
-    }
-    try {
-      const response = await callHost(
-        "/tool/factory_brief",
-        { sessionID, input: { factory: event.factory } },
-        $,
-        state,
-      )
-      if (response.isError) return { deny: String(response.content) }
-      return { result: String(response.content) }
-    } catch (error) {
-      return { deny: `Openfactories is unavailable: ${String((error as Error)?.message ?? error)}` }
-    }
-  }, async (_$: ModApi, event: ModEvent, next: ModNext) => {
-    if (next?.called) return next(event)
-    return { deny: "Openfactories failed, so the delegation brief could not be returned." }
-  }))
-
-  on("tool.call", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const tool = String(event.tool ?? "")
-    if (tool === TOOL_STEP || tool === TOOL_SHOW || tool === TOOL_BRIEF) return next(event)
-
-    const rawSessionID = await sessionIDOf($)
-    const sessionID = childSessionID(rawSessionID, event.agentId)
-    const callID = typeof event.tool_use_id === "string" && event.tool_use_id !== "" ? event.tool_use_id : newID(options)
-    const paths = pathsFromEvent(event)
-    const input = limitedInput(toolInput(event))
-    const command = typeof event.command === "string" ? event.command : typeof input.command === "string" ? input.command : undefined
-    const isShell = tool.toLowerCase() === "bash" || tool.toLowerCase() === "sh" || tool.toLowerCase() === "shell"
-    const cwd = typeof event.cwd === "string" && event.cwd !== "" ? event.cwd : await sessionDirectory($, state, rawSessionID)
-    const name = tool === "Bash" ? "bash" : tool === "Task" || tool === "Agent" ? "task" : tool
-
-    try {
-      await callHost(
-        "/event",
-        observed({
-          kind: "tool",
-          sessionID,
-          callID,
-          tool: name,
-          phase: "before",
-          paths,
-          input,
-        }),
-        $,
-        state,
-      )
-      if (isShell && command) {
-        await callHost("/event", observed({ kind: "shell", sessionID, callID, command, cwd }), $, state)
+      let result: any
+      try {
+        result = await next(event)
+      } catch (error) {
+        try {
+          await callHost(
+            "/event",
+            observed({
+              kind: "tool",
+              sessionID,
+              callID,
+              tool: name,
+              phase: "after",
+              status: "error",
+              paths,
+              output: String((error as Error)?.message ?? error),
+            }),
+            $,
+            state,
+          )
+        } catch {
+          // Keep the original failure.
+        }
+        // The tool already ran and failed; do not rethrow into the registration
+        // fallback, which would call next(event) a second time.
+        return { deny: `Tool call failed: ${String((error as Error)?.message ?? error)}` }
       }
-    } catch {
-      // Evidence is best effort; the tool must still run.
-    }
 
-    let result: any
-    try {
-      result = await next(event)
-    } catch (error) {
+      const status = resultStatus(result)
+      const output = truncate(resultText(result), 262_144)
       try {
         await callHost(
           "/event",
@@ -811,443 +880,533 @@ export function register(on: On, options: ClaudeModOptions = {}): void {
             callID,
             tool: name,
             phase: "after",
-            status: "error",
+            status,
             paths,
-            output: String((error as Error)?.message ?? error),
+            output,
+            metadata: limitedMetadata(result?.result),
           }),
           $,
           state,
         )
+        if (isShell && command) {
+          await callHost(
+            "/event",
+            observed({
+              kind: "result",
+              sessionID,
+              callID,
+              command,
+              exit: resultExit(result, status),
+              output,
+            }),
+            $,
+            state,
+          )
+        }
+        await setPendingInput($, state, rawSessionID, false)
+        if (typeof event.agentId !== "string") markDirty(state, rawSessionID)
       } catch {
-        // Keep the original failure.
+        // A lost evidence event must not change the tool result.
       }
-      // The tool already ran and failed; do not rethrow into the registration
-      // fallback, which would call next(event) a second time.
-      return { deny: `Tool call failed: ${String((error as Error)?.message ?? error)}` }
-    }
+      return result
+    }),
+  )
 
-    const status = resultStatus(result)
-    const output = truncate(resultText(result), 262_144)
-    try {
-      await callHost(
-        "/event",
-        observed({
-          kind: "tool",
-          sessionID,
-          callID,
-          tool: name,
-          phase: "after",
-          status,
-          paths,
-          output,
-          metadata: limitedMetadata(result?.result),
-        }),
-        $,
-        state,
-      )
-      if (isShell && command) {
-        await callHost(
-          "/event",
-          observed({ kind: "result", sessionID, callID, command, exit: resultExit(result, status), output }),
-          $,
-          state,
-        )
-      }
-      await setPendingInput($, state, rawSessionID, false)
-      if (typeof event.agentId !== "string") markDirty(state, rawSessionID)
-    } catch {
-      // A lost evidence event must not change the tool result.
-    }
-    return result
-  }))
-
-  on("tool.check", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    let decision: any
-    try {
-      decision = await next(event)
-    } catch (error) {
-      return {
-        decision: "deny",
-        reason: `Openfactories could not check this tool call: ${String((error as Error)?.message ?? error)}`,
-      }
-    }
-    if (decision && typeof decision === "object" && decision.decision === "ask") {
-      const sessionID = await sessionIDOf($)
-      await setPendingInput($, state, sessionID, true)
-    }
-    return decision
-  }, async () => ({
-    decision: "deny",
-    reason: "Openfactories could not check this tool call.",
-  })))
-
-  on("prompt.submit", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const sessionID = await sessionIDOf($)
-    const origin = event?.origin && typeof event.origin === "object" && event.origin.kind === "plugin" ? "plugin" : "user"
-    try {
-      await callHost(
-        "/event",
-        observed({
-          kind: "prompt",
-          sessionID,
-          text: String(event.text ?? ""),
-          origin,
-        }),
-        $,
-        state,
-      )
-    } catch {
-      // Admission still proceeds.
-    }
-    const record = state.injections.get(sessionID)
-    if (origin === "user" && record && record.active.length > 0) {
-      const note = `Openfactories active factories: ${record.active.join(", ")}. Keep their closing steps and evidence requirements in view.`
-      return next({ ...event, context: [...(Array.isArray(event.context) ? event.context : []), note] })
-    }
-    return next(event)
-  }))
-
-  on("prompt.context", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (options.promptContextFallback !== true || options.perRequestInjection === true) return next(event)
-    const sessionID = await sessionIDOf($)
-    if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
-    let record = state.injections.get(sessionID)
-    if (!record || record.dirty) record = await refreshInjection($, state, sessionID).catch(() => record)
-    if (!record?.text) return next(event)
-    const blocks = Array.isArray(event.blocks)
-      ? event.blocks.filter((block: any) => block?.name !== "openfactories")
-      : []
-    return next({ ...event, blocks: [...blocks, { name: "openfactories", text: record.text }] })
-  }))
-
-  on("http.fetch", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (options.perRequestInjection !== true) return next(event)
-    if (!next?.origin || next.origin.plugin !== "engine") return next(event)
-    const sessionID = await sessionIDOf($)
-    if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
-    const raw = event?.init?.body
-    if (typeof raw !== "string" || raw.length > 4_000_000) return next(event)
-    let parsed: any
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      return next(event)
-    }
-    if (!parsed || typeof parsed !== "object") return next(event)
-    let system = parsed.system
-    if (typeof system === "string") system = [{ type: "text", text: system }]
-    if (!Array.isArray(system)) return next(event)
-    if (system.some((block: any) => typeof block?.text === "string" && block.text.includes("Openfactories"))) {
-      return next(event)
-    }
-    let record = state.injections.get(sessionID)
-    if (!record || record.dirty) record = await refreshInjection($, state, sessionID).catch(() => record)
-    if (!record?.text) return next(event)
-    return next({
-      ...event,
-      init: {
-        ...event.init,
-        body: JSON.stringify({ ...parsed, system: [...system, { type: "text", text: record.text }] }),
-        compress: undefined,
+  on(
+    "tool.check",
+    failOpen(
+      async ($: ModApi, event: ModEvent, next: ModNext) => {
+        let decision: any
+        try {
+          decision = await next(event)
+        } catch (error) {
+          return {
+            decision: "deny",
+            reason: `Openfactories could not check this tool call: ${String((error as Error)?.message ?? error)}`,
+          }
+        }
+        if (decision && typeof decision === "object" && decision.decision === "ask") {
+          const sessionID = await sessionIDOf($)
+          await setPendingInput($, state, sessionID, true)
+        }
+        return decision
       },
-    })
-  }))
+      async () => ({
+        decision: "deny",
+        reason: "Openfactories could not check this tool call.",
+      }),
+    ),
+  )
 
-  on("prompt.compose", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (options.perRequestInjection === true) return next(event)
-    const result = await next(event)
-    const sessionID = await sessionIDOf($)
-    if ((state.childTurns.get(sessionID) ?? 0) > 0) return result
-    let record = state.injections.get(sessionID)
-    if (!record || record.dirty) {
-      record = await refreshInjection($, state, sessionID).catch(() => record)
-    }
-    if (!record?.text) return result
-    const sections = Array.isArray(result?.sections) ? result.sections : []
-    return {
-      sections: [
-        ...sections.filter((section: any) => section?.id !== SECTION_ID),
-        { id: SECTION_ID, text: record.text, scope: "session" },
-      ],
-    }
-  }))
-
-  on("prompt.section", { name: "openfactories:playbook" }, failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (options.perRequestInjection === true) return next(event)
-    const sessionID = await sessionIDOf($)
-    if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
-    const record = state.injections.get(sessionID)
-    if (!record?.text) return { text: null }
-    const breakCache = record.breakCache
-    if (breakCache) state.injections.set(sessionID, { ...record, breakCache: false })
-    return breakCache ? { text: record.text, breakPromptCache: true } : { text: record.text }
-  }))
-
-  on("tool.offer", { tool: /^mcp__openfactories__factory_/ }, failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (typeof event?.agentId === "string") return { isOffered: false }
-    if (event?.for !== "list") return next(event)
-    const sessionID = await sessionIDOf($)
-    const record = state.injections.get(sessionID)
-    if (!record || !record.known) return next(event)
-    const desired = record.active.length > 0
-    const previous = state.offers.get(sessionID)
-    state.offers.set(sessionID, desired)
-    if (previous === undefined || previous !== desired) {
-      return { isOffered: desired, breakPromptCache: true }
-    }
-    return { isOffered: desired }
-  }))
-
-  on("agent.spawn", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    if (event?.resume) return next(event)
-    const sessionID = await sessionIDOf($)
-    try {
-      await callHost(
-        "/event",
-        observed({
-          kind: "factory",
-          sessionID,
-          factoryID: String(event.subagentType ?? event.agent ?? "agent"),
-          action: "spawn",
-          detail: truncate(String(event.description ?? event.prompt ?? ""), 4_000),
-        }),
-        $,
-        state,
-      )
-    } catch {
-      // The spawn itself is unaffected.
-    }
-    return next(event)
-  }))
-
-  on("turn.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const rawSessionID = await sessionIDOf($)
-    const sessionID = childSessionID(rawSessionID, event.agentId)
-    if (typeof event.agentId === "string") {
-      state.childTurns.set(rawSessionID, (state.childTurns.get(rawSessionID) ?? 0) + 1)
-    } else {
-      markDirty(state, rawSessionID)
-    }
-    try {
-      await callHost("/event", observed({ kind: "turn", sessionID, phase: "start" }), $, state)
-    } catch {
-      // The turn continues without the core's counter.
-    }
-    return next(event)
-  }))
-
-  on("turn.complete", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const rawSessionID = await sessionIDOf($)
-    if (typeof event.agentId === "string") {
-      const remaining = Math.max(0, (state.childTurns.get(rawSessionID) ?? 1) - 1)
-      if (remaining === 0) state.childTurns.delete(rawSessionID)
-      else state.childTurns.set(rawSessionID, remaining)
-      const sessionID = childSessionID(rawSessionID, event.agentId)
+  on(
+    "prompt.submit",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const sessionID = await sessionIDOf($)
+      const origin =
+        event?.origin && typeof event.origin === "object" && event.origin.kind === "plugin"
+          ? "plugin"
+          : "user"
       try {
         await callHost(
           "/event",
           observed({
-            kind: "turn",
+            kind: "prompt",
             sessionID,
-            phase: "end",
-            ...(event.isAborted === true || event.reason === "aborted" ? { outcome: "interrupted" } : {}),
+            text: String(event.text ?? ""),
+            origin,
           }),
           $,
           state,
         )
       } catch {
-        // Delegated evidence is best effort.
+        // Admission still proceeds.
+      }
+      const record = state.injections.get(sessionID)
+      if (origin === "user" && record && record.active.length > 0) {
+        const note = `Openfactories active factories: ${record.active.join(", ")}. Keep their closing steps and evidence requirements in view.`
+        return next({
+          ...event,
+          context: [...(Array.isArray(event.context) ? event.context : []), note],
+        })
       }
       return next(event)
-    }
+    }),
+  )
 
-    if (event.isAborted === true || event.reason === "aborted") {
+  on(
+    "prompt.context",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (options.promptContextFallback !== true || options.perRequestInjection === true)
+        return next(event)
+      const sessionID = await sessionIDOf($)
+      if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
+      let record = state.injections.get(sessionID)
+      if (!record || record.dirty)
+        record = await refreshInjection($, state, sessionID).catch(() => record)
+      if (!record?.text) return next(event)
+      const blocks = Array.isArray(event.blocks)
+        ? event.blocks.filter((block: any) => block?.name !== "openfactories")
+        : []
+      return next({ ...event, blocks: [...blocks, { name: "openfactories", text: record.text }] })
+    }),
+  )
+
+  on(
+    "http.fetch",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (options.perRequestInjection !== true) return next(event)
+      if (!next?.origin || next.origin.plugin !== "engine") return next(event)
+      const sessionID = await sessionIDOf($)
+      if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
+      const raw = event?.init?.body
+      if (typeof raw !== "string" || raw.length > 4_000_000) return next(event)
+      let parsed: any
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        return next(event)
+      }
+      if (!parsed || typeof parsed !== "object") return next(event)
+      let system = parsed.system
+      if (typeof system === "string") system = [{ type: "text", text: system }]
+      if (!Array.isArray(system)) return next(event)
+      if (
+        system.some(
+          (block: any) => typeof block?.text === "string" && block.text.includes("Openfactories"),
+        )
+      ) {
+        return next(event)
+      }
+      let record = state.injections.get(sessionID)
+      if (!record || record.dirty)
+        record = await refreshInjection($, state, sessionID).catch(() => record)
+      if (!record?.text) return next(event)
+      return next({
+        ...event,
+        init: {
+          ...event.init,
+          body: JSON.stringify({
+            ...parsed,
+            system: [...system, { type: "text", text: record.text }],
+          }),
+          compress: undefined,
+        },
+      })
+    }),
+  )
+
+  on(
+    "prompt.compose",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (options.perRequestInjection === true) return next(event)
+      const result = await next(event)
+      const sessionID = await sessionIDOf($)
+      if ((state.childTurns.get(sessionID) ?? 0) > 0) return result
+      let record = state.injections.get(sessionID)
+      if (!record || record.dirty) {
+        record = await refreshInjection($, state, sessionID).catch(() => record)
+      }
+      if (!record?.text) return result
+      const sections = Array.isArray(result?.sections) ? result.sections : []
+      return {
+        sections: [
+          ...sections.filter((section: any) => section?.id !== SECTION_ID),
+          { id: SECTION_ID, text: record.text, scope: "session" },
+        ],
+      }
+    }),
+  )
+
+  on(
+    "prompt.section",
+    { name: "openfactories:playbook" },
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (options.perRequestInjection === true) return next(event)
+      const sessionID = await sessionIDOf($)
+      if ((state.childTurns.get(sessionID) ?? 0) > 0) return next(event)
+      const record = state.injections.get(sessionID)
+      if (!record?.text) return { text: null }
+      const breakCache = record.breakCache
+      if (breakCache) state.injections.set(sessionID, { ...record, breakCache: false })
+      return breakCache ? { text: record.text, breakPromptCache: true } : { text: record.text }
+    }),
+  )
+
+  on(
+    "tool.offer",
+    { tool: /^mcp__openfactories__factory_/ },
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (typeof event?.agentId === "string") return { isOffered: false }
+      if (event?.for !== "list") return next(event)
+      const sessionID = await sessionIDOf($)
+      const record = state.injections.get(sessionID)
+      if (!record || !record.known) return next(event)
+      const desired = record.active.length > 0
+      const previous = state.offers.get(sessionID)
+      state.offers.set(sessionID, desired)
+      if (previous === undefined || previous !== desired) {
+        return { isOffered: desired, breakPromptCache: true }
+      }
+      return { isOffered: desired }
+    }),
+  )
+
+  on(
+    "agent.spawn",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      if (event?.resume) return next(event)
+      const sessionID = await sessionIDOf($)
       try {
         await callHost(
           "/event",
-          observed({ kind: "turn", sessionID: rawSessionID, phase: "end", outcome: "interrupted" }),
+          observed({
+            kind: "factory",
+            sessionID,
+            factoryID: String(event.subagentType ?? event.agent ?? "agent"),
+            action: "spawn",
+            detail: truncate(String(event.description ?? event.prompt ?? ""), 4_000),
+          }),
           $,
           state,
         )
       } catch {
-        // Interruption is still reported by the next turn start.
+        // The spawn itself is unaffected.
       }
       return next(event)
-    }
+    }),
+  )
 
-    try {
-      await callHost("/event", observed({ kind: "turn", sessionID: rawSessionID, phase: "end" }), $, state)
-    } catch {
-      // The stop check below is the important call.
-    }
-
-    let reminder: string | undefined
-    let infos: string[] = []
-    try {
-      const response = await callHost("/turn-end", { sessionID: rawSessionID }, $, state)
-      if (typeof response.reminder === "string" && response.reminder.trim() !== "") reminder = response.reminder
-      if (Array.isArray(response.infos)) infos = response.infos.filter((value: unknown): value is string => typeof value === "string")
-    } catch {
-      // A missing stop check must not break the user's turn.
-    }
-
-    const rendered = await next(event)
-    flushPendingReminder($, state, rawSessionID)
-    if (reminder) void submitReminder($, state, rawSessionID, reminder)
-    if (infos.length > 0) return { text: infos.join("\n") }
-    return rendered
-  }))
-
-  on("session.start", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const sessionID = await sessionIDOf($)
-    try {
-      await callHost("/session-start", { sessionID, projectDirectory: String(event.cwd ?? "") }, $, state)
-    } catch {
-      // Registration below still gives the user a working command.
-    }
-
-    try {
-      await $.tool.register({
-        name: "factory_step",
-        description:
-          TOOL_DESCRIPTION +
-          "Record progress on an active factory step. Use status attested when no machine check exists, and blocked to record a conflict between factories.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
-            step: { type: "number", description: "Step number from the playbook." },
-            status: { type: "string", enum: ["done", "attested", "blocked"] },
-            note: { type: "string", description: "Evidence, or the reason for a blocked step." },
-          },
-          required: ["step", "status"],
-          additionalProperties: false,
-        },
-        isDeferred: false,
-      })
-      state.toolsRegistered.add("factory_step")
-    } catch (error) {
-      log($, `factory_step registration failed: ${String((error as Error)?.message ?? error)}`)
-    }
-
-    try {
-      await $.tool.register({
-        name: "factory_show",
-        description:
-          TOOL_DESCRIPTION +
-          "Return the full playbook of an active factory and force a full injection on the next model call.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
-          },
-          additionalProperties: false,
-        },
-        isDeferred: false,
-      })
-      state.toolsRegistered.add("factory_show")
-    } catch (error) {
-      log($, `factory_show registration failed: ${String((error as Error)?.message ?? error)}`)
-    }
-
-    try {
-      await $.tool.register({
-        name: "factory_brief",
-        description:
-          TOOL_DESCRIPTION +
-          "Return the steps and closing checks a subagent brief must carry. Use this before delegating work to a child session.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
-          },
-          additionalProperties: false,
-        },
-        isDeferred: false,
-      })
-      state.toolsRegistered.add("factory_brief")
-    } catch (error) {
-      log($, `factory_brief registration failed: ${String((error as Error)?.message ?? error)}`)
-    }
-
-    try {
-      await $.command.register({
-        name: "factory",
-        description: "Openfactories: load, inspect, pause, approve and mine factory playbooks",
-        argumentHint: "<id|new|list|status|why|check|report|pause|resume|skip|off|approve|revoke|mine|export|forget>",
-        immediate: options.immediateCommands !== false,
-      })
-      state.commandsRegistered.add("factory")
-    } catch (error) {
-      log($, `factory command registration failed: ${String((error as Error)?.message ?? error)}`)
-    }
-    invalidate($, "tool.offer")
-    return next(event)
-  }))
-
-  on("command.run", { command: "factory" }, failOpen(async ($: ModApi, event: ModEvent) => {
-    const sessionID = await sessionIDOf($)
-    try {
-      const args = String(event.args ?? "").trim()
-      if (/^forget(?:\s|$)/i.test(args)) {
-        const target = args.replace(/^forget\s*/i, "").trim() || sessionID
-        await callHost("/forget", { sessionID: target }, $, state)
-        return { text: `Forgot the Openfactories ledger for ${target}.`, isTextDisplayOnly: true }
+  on(
+    "turn.start",
+    failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const rawSessionID = await sessionIDOf($)
+      const sessionID = childSessionID(rawSessionID, event.agentId)
+      if (typeof event.agentId === "string") {
+        state.childTurns.set(rawSessionID, (state.childTurns.get(rawSessionID) ?? 0) + 1)
+      } else {
+        markDirty(state, rawSessionID)
       }
-      const response = await callHost(
-        "/command",
-        { sessionID, args },
-        $,
-        state,
-      )
-      const result = response.result ?? {}
-      if (Array.isArray(response.infos)) {
-        for (const info of response.infos) if (typeof info === "string") log($, info)
+      try {
+        await callHost("/event", observed({ kind: "turn", sessionID, phase: "start" }), $, state)
+      } catch {
+        // The turn continues without the core's counter.
       }
+      return next(event)
+    }),
+  )
 
-      let prompt = typeof result.prompt === "string" ? result.prompt : ""
-      if (result.form && Array.isArray(result.form.fields) && result.form.fields.length > 0) {
-        const interview = await askInterview($, state, sessionID, result.form.fields as FormField[])
-        if (!interview.failed) {
-          const body = prompt || String(result.form.title ?? "Interview answers")
-          prompt = `${body}\n\nInterview answers:\n${interview.answers || "(no answers)"}`
-        } else {
-          prompt = `${prompt || "Run /factory new again."}\n\nThe interactive interview was unavailable. Ask these questions in conversation instead:\n${(result.form.fields as FormField[])
-            .map((field) => `- ${field.key}: ${field.title ?? field.key}`)
-            .join("\n")}`
+  on(
+    "turn.complete",
+    failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const rawSessionID = await sessionIDOf($)
+      if (typeof event.agentId === "string") {
+        const remaining = Math.max(0, (state.childTurns.get(rawSessionID) ?? 1) - 1)
+        if (remaining === 0) state.childTurns.delete(rawSessionID)
+        else state.childTurns.set(rawSessionID, remaining)
+        const sessionID = childSessionID(rawSessionID, event.agentId)
+        try {
+          await callHost(
+            "/event",
+            observed({
+              kind: "turn",
+              sessionID,
+              phase: "end",
+              ...(event.isAborted === true || event.reason === "aborted"
+                ? { outcome: "interrupted" }
+                : {}),
+            }),
+            $,
+            state,
+          )
+        } catch {
+          // Delegated evidence is best effort.
         }
+        return next(event)
       }
-      if (prompt) return { text: prompt }
-      if (typeof result.output === "string" && result.output !== "") {
-        return { text: result.output, isTextDisplayOnly: true }
+
+      if (event.isAborted === true || event.reason === "aborted") {
+        try {
+          await callHost(
+            "/event",
+            observed({
+              kind: "turn",
+              sessionID: rawSessionID,
+              phase: "end",
+              outcome: "interrupted",
+            }),
+            $,
+            state,
+          )
+        } catch {
+          // Interruption is still reported by the next turn start.
+        }
+        return next(event)
       }
-      return {}
-    } catch (error) {
-      return { text: `Openfactories command failed: ${String((error as Error)?.message ?? error)}` }
-    }
-  }, async () => ({ text: "Openfactories command failed." })))
 
-  on("session.compact", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    await compactSession($, state)
-    return next(event)
-  }))
+      try {
+        await callHost(
+          "/event",
+          observed({ kind: "turn", sessionID: rawSessionID, phase: "end" }),
+          $,
+          state,
+        )
+      } catch {
+        // The stop check below is the important call.
+      }
 
-  on("classic.PreCompact", failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    await compactSession($, state)
-    return next(event)
-  }))
+      let reminder: string | undefined
+      let infos: string[] = []
+      try {
+        const response = await callHost("/turn-end", { sessionID: rawSessionID }, $, state)
+        if (typeof response.reminder === "string" && response.reminder.trim() !== "")
+          reminder = response.reminder
+        if (Array.isArray(response.infos))
+          infos = response.infos.filter(
+            (value: unknown): value is string => typeof value === "string",
+          )
+      } catch {
+        // A missing stop check must not break the user's turn.
+      }
 
-  on("session.end", failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
-    const sessionID = await sessionIDOf($)
-    state.childTurns.delete(sessionID)
-    state.injections.delete(sessionID)
-    state.offers.delete(sessionID)
-    state.pendingReminders.delete(sessionID)
-    try {
-      await callHost("/session-end", { sessionID }, $, state)
-    } catch {
-      // Nothing to clean up if the host is already gone.
-    }
-    return next(event)
-  }))
+      const rendered = await next(event)
+      flushPendingReminder($, state, rawSessionID)
+      if (reminder) void submitReminder($, state, rawSessionID, reminder)
+      if (infos.length > 0) return { text: infos.join("\n") }
+      return rendered
+    }),
+  )
+
+  on(
+    "session.start",
+    failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const sessionID = await sessionIDOf($)
+      try {
+        await callHost(
+          "/session-start",
+          { sessionID, projectDirectory: String(event.cwd ?? "") },
+          $,
+          state,
+        )
+      } catch {
+        // Registration below still gives the user a working command.
+      }
+
+      try {
+        await $.tool.register({
+          name: "factory_step",
+          description:
+            TOOL_DESCRIPTION +
+            "Record progress on an active factory step. Use status attested when no machine check exists, and blocked to record a conflict between factories.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              factory: {
+                type: "string",
+                description: "Factory id. Required when more than one factory is active.",
+              },
+              step: { type: "number", description: "Step number from the playbook." },
+              status: { type: "string", enum: ["done", "attested", "blocked"] },
+              note: { type: "string", description: "Evidence, or the reason for a blocked step." },
+            },
+            required: ["step", "status"],
+            additionalProperties: false,
+          },
+          isDeferred: false,
+        })
+        state.toolsRegistered.add("factory_step")
+      } catch (error) {
+        log($, `factory_step registration failed: ${String((error as Error)?.message ?? error)}`)
+      }
+
+      try {
+        await $.tool.register({
+          name: "factory_show",
+          description:
+            TOOL_DESCRIPTION +
+            "Return the full playbook of an active factory and force a full injection on the next model call.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              factory: {
+                type: "string",
+                description: "Factory id. Required when more than one factory is active.",
+              },
+            },
+            additionalProperties: false,
+          },
+          isDeferred: false,
+        })
+        state.toolsRegistered.add("factory_show")
+      } catch (error) {
+        log($, `factory_show registration failed: ${String((error as Error)?.message ?? error)}`)
+      }
+
+      try {
+        await $.tool.register({
+          name: "factory_brief",
+          description:
+            TOOL_DESCRIPTION +
+            "Return the steps and closing checks a subagent brief must carry. Use this before delegating work to a child session.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              factory: {
+                type: "string",
+                description: "Factory id. Required when more than one factory is active.",
+              },
+            },
+            additionalProperties: false,
+          },
+          isDeferred: false,
+        })
+        state.toolsRegistered.add("factory_brief")
+      } catch (error) {
+        log($, `factory_brief registration failed: ${String((error as Error)?.message ?? error)}`)
+      }
+
+      try {
+        await $.command.register({
+          name: "factory",
+          description: "Openfactories: load, inspect, pause, approve and mine factory playbooks",
+          argumentHint:
+            "<id|new|list|status|why|check|report|pause|resume|skip|off|approve|revoke|mine|export|forget>",
+          immediate: options.immediateCommands !== false,
+        })
+        state.commandsRegistered.add("factory")
+      } catch (error) {
+        log($, `factory command registration failed: ${String((error as Error)?.message ?? error)}`)
+      }
+      invalidate($, "tool.offer")
+      return next(event)
+    }),
+  )
+
+  on(
+    "command.run",
+    { command: "factory" },
+    failOpen(
+      async ($: ModApi, event: ModEvent) => {
+        const sessionID = await sessionIDOf($)
+        try {
+          const args = String(event.args ?? "").trim()
+          if (/^forget(?:\s|$)/i.test(args)) {
+            const target = args.replace(/^forget\s*/i, "").trim() || sessionID
+            await callHost("/forget", { sessionID: target }, $, state)
+            return {
+              text: `Forgot the Openfactories ledger for ${target}.`,
+              isTextDisplayOnly: true,
+            }
+          }
+          const response = await callHost("/command", { sessionID, args }, $, state)
+          const result = response.result ?? {}
+          if (Array.isArray(response.infos)) {
+            for (const info of response.infos) if (typeof info === "string") log($, info)
+          }
+
+          let prompt = typeof result.prompt === "string" ? result.prompt : ""
+          if (result.form && Array.isArray(result.form.fields) && result.form.fields.length > 0) {
+            const interview = await askInterview(
+              $,
+              state,
+              sessionID,
+              result.form.fields as FormField[],
+            )
+            if (!interview.failed) {
+              const body = prompt || String(result.form.title ?? "Interview answers")
+              prompt = `${body}\n\nInterview answers:\n${interview.answers || "(no answers)"}`
+            } else {
+              prompt = `${prompt || "Run /factory new again."}\n\nThe interactive interview was unavailable. Ask these questions in conversation instead:\n${(
+                result.form.fields as FormField[]
+              )
+                .map((field) => `- ${field.key}: ${field.title ?? field.key}`)
+                .join("\n")}`
+            }
+          }
+          if (prompt) return { text: prompt }
+          if (typeof result.output === "string" && result.output !== "") {
+            return { text: result.output, isTextDisplayOnly: true }
+          }
+          return {}
+        } catch (error) {
+          return {
+            text: `Openfactories command failed: ${String((error as Error)?.message ?? error)}`,
+          }
+        }
+      },
+      async () => ({ text: "Openfactories command failed." }),
+    ),
+  )
+
+  on(
+    "session.compact",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      await compactSession($, state)
+      return next(event)
+    }),
+  )
+
+  on(
+    "classic.PreCompact",
+    failOpen(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      await compactSession($, state)
+      return next(event)
+    }),
+  )
+
+  on(
+    "session.end",
+    failOpenOnce(async ($: ModApi, event: ModEvent, next: ModNext) => {
+      const sessionID = await sessionIDOf($)
+      state.childTurns.delete(sessionID)
+      state.injections.delete(sessionID)
+      state.offers.delete(sessionID)
+      state.pendingReminders.delete(sessionID)
+      try {
+        await callHost("/session-end", { sessionID }, $, state)
+      } catch {
+        // Nothing to clean up if the host is already gone.
+      }
+      return next(event)
+    }),
+  )
 }
