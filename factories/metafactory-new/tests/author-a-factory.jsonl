@@ -1,0 +1,4 @@
+{"at":1,"kind":"prompt","summary":"write a new factory for release notes","data":{"origin":"user","messageID":"fixture-author-1"}}
+{"at":2,"kind":"tool","summary":"write before .agents/factories/release-notes/SKILL.md","data":{"callID":"fixture-author-call-1","tool":"write","phase":"before","paths":[".agents/factories/release-notes/SKILL.md"]}}
+{"at":3,"kind":"shell","summary":"openfactories check release-notes","data":{"callID":"fixture-author-call-2","cwd":"","command":"openfactories check release-notes"}}
+{"at":4,"kind":"result","summary":"openfactories check release-notes -> exit 0","data":{"callID":"fixture-author-call-2","command":"openfactories check release-notes","exit":0,"output":"OK: lint and replay passed."}}

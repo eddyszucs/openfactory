@@ -26,8 +26,25 @@ describe("shipped factories", () => {
   })
 
   it("replays the shipped fixtures", async () => {
-    const result = await checkFactoryLibrary(path.resolve("factories"), { layer: "builtin" })
+    const root = path.resolve("factories")
+    const entries = await fs.readdir(root, { withFileTypes: true })
+    const files = entries.filter((entry) => entry.isDirectory())
+    expect(files.length).toBeGreaterThanOrEqual(2)
+    for (const entry of files) {
+      const tests = path.join(root, entry.name, "tests")
+      let fixtures: string[] = []
+      try {
+        const testEntries = await fs.readdir(tests, { withFileTypes: true })
+        fixtures = testEntries
+          .filter((testEntry) => testEntry.isFile() && testEntry.name.endsWith(".jsonl"))
+          .map((testEntry) => testEntry.name)
+      } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error
+      }
+      expect(fixtures.length, `${entry.name} has a tests/*.jsonl fixture`).toBeGreaterThan(0)
+    }
+    const result = await checkFactoryLibrary(root, { layer: "builtin" })
     expect(result.ok).toBe(true)
-    expect(result.fixtures).toBeGreaterThan(0)
+    expect(result.fixtures).toBeGreaterThanOrEqual(files.length)
   })
 })

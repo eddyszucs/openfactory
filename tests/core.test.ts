@@ -202,6 +202,7 @@ describe("state mode", () => {
       })
       const ledger = core.getLedger("s1")
       expect(ledger?.runs.coding.state).toBe("closed")
+      expect(ledger?.runs.coding.outcome).toBe("abandoned")
       expect(ledger?.candidates.some((candidate) => candidate.id === "coding")).toBe(true)
     } finally {
       await cleanup({ root })
