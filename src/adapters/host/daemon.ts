@@ -1,11 +1,11 @@
 import { promises as fs } from "node:fs"
-import { timingSafeEqual } from "node:crypto"
+import { createHash, timingSafeEqual } from "node:crypto"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
-import { isInside } from "../../core/paths.js"
+import { canonicalKey, isInside } from "../../core/paths.js"
 import { gitStatus } from "../../core/shell/shell.js"
 import { FACTORY_TOOLS, type CoreHost, type FactoryTool } from "../../core/types.js"
 import {
@@ -201,8 +201,20 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   if (!token) throw new Error("a bearer token is required")
   const debug = options.debug === true
   const log = options.log ?? defaultLog(debug, options.logFile)
-  const stateRoot = path.join(root, ".claude", "openfactories")
+  const home = options.home ?? os.homedir()
+  const projectHash = createHash("sha256").update(canonicalKey(root), "utf8").digest("hex").slice(0, 16)
+  const pointerRoot = path.join(root, ".claude", "openfactories")
+  const stateRoot = path.join(home, ".config", "openfactories", "host", projectHash)
+  await ensureStateDirectory(pointerRoot)
   await ensureStateDirectory(stateRoot)
+  const legacyTrustPath = path.join(pointerRoot, "trust.json")
+  if (await fs.access(legacyTrustPath).then(() => true, () => false)) {
+    log(
+      "warn",
+      "legacy in-repo trust store is ignored; repository factories must be re-approved",
+      { path: legacyTrustPath, stateRoot },
+    )
+  }
 
   const outbox = new Map<string, Outbound[]>()
   const sessions = new Map<string, { directory: string; lastSeen: number }>()
@@ -230,7 +242,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
       canonical,
       directory: root,
     },
-    home: options.home ?? os.homedir(),
+    home,
     builtinFactoriesDir: options.builtinFactoriesDir ?? builtinDir(),
     now: () => Date.now(),
     log: (level, message, fields) => {
@@ -281,7 +293,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   await core.initialize()
   await syncSkills()
 
-  const discoveryPath = options.discoveryPath ?? path.join(stateRoot, "daemon.json")
+  const discoveryPath = options.discoveryPath ?? path.join(pointerRoot, "daemon.json")
   let port = 0
 
   const track = (sessionID: string, directory?: string): void => {

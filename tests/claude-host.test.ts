@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { promises as fs } from "node:fs"
 import net from "node:net"
 import os from "node:os"
@@ -7,6 +8,7 @@ import { startHostDaemon, type HostDaemon } from "../src/adapters/host/daemon.js
 import { MAX_BODY_BYTES } from "../src/adapters/host/protocol.js"
 import { createFileStorage } from "../src/adapters/host/storage.js"
 import { parseObserved } from "../src/adapters/host/validate.js"
+import { canonicalKey } from "../src/core/paths.js"
 import { explicitFactory, writeGlobalFactory } from "./helpers.js"
 
 const cleanup: (() => Promise<void>)[] = []
@@ -156,7 +158,8 @@ describe("Claude host daemon", () => {
     })
     expect(injection.json.injection.activeFactoryIDs).toContain("coding")
     expect(daemon.core.getLedger("s1")).toBeDefined()
-    const ledgerFile = path.join(root, ".claude", "openfactories", "ledger", "s1.json")
+    const projectHash = createHash("sha256").update(canonicalKey(root), "utf8").digest("hex").slice(0, 16)
+    const ledgerFile = path.join(home, ".config", "openfactories", "host", projectHash, "ledger", "s1.json")
     await expect(fs.access(ledgerFile)).resolves.toBeUndefined()
 
     const end = await post(daemon, "/session-end", { sessionID: "s1" })

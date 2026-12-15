@@ -65,8 +65,10 @@ claude --plugin-dir ./plugin
 
 For a persistent install, add `plugin/` to a plugin marketplace or install it from a local path with the `claude plugin`
 commands. The hooks module is a thin client: the first Claude Code session in a project starts a detached Node host
-process, which owns the core and persists ledgers and trust under `<project>/.claude/openfactories/`. The daemon listens
-on `127.0.0.1` with a per-process bearer token, is reused by later sessions through its discovery file, and shuts down
+process, which owns the core and persists ledgers and trust under `~/.config/openfactories/host/<project-hash>/`
+(outside the repository). Only the discovery pointer stays under `<project>/.claude/openfactories/daemon.json`. Legacy
+in-repo trust stores are ignored, so existing repository factories need one re-approval. The daemon listens on
+`127.0.0.1` with a per-process bearer token, is reused by later sessions through its discovery pointer, and shuts down
 after 30 minutes idle.
 
 Claude Code gets the same `/factory` command, the three factory tools, prompt intent and state triggers, prompt-section
