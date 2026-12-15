@@ -15,6 +15,13 @@ export type ObservedKind = (typeof OBSERVED_KINDS)[number]
 export const PREDICATE_KINDS = ["tool", "shell", "shell.result", "vcs"] as const
 export type PredicateKind = (typeof PREDICATE_KINDS)[number]
 
+/**
+ * Model-facing tools implemented by the core. Every harness that exposes
+ * factory tools must derive its route/tool allow-lists from this list.
+ */
+export const FACTORY_TOOLS = ["factory_step", "factory_show", "factory_brief"] as const
+export type FactoryTool = (typeof FACTORY_TOOLS)[number]
+
 export type FactoryLayer = "builtin" | "global" | "repo"
 
 export type TriggerMode = "explicit" | "intent" | "state"

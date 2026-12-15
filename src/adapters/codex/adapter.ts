@@ -4,7 +4,7 @@ import type {
   FactoryStepInput,
   Openfactories,
 } from "../../core/openfactories.js"
-import type { Observed, SessionLedger } from "../../core/types.js"
+import { FACTORY_TOOLS, type Observed, type SessionLedger } from "../../core/types.js"
 import {
   childParentID,
   childSessionID,
@@ -64,7 +64,16 @@ const USER_ONLY_COMMANDS = new Set([
   "mine",
 ])
 const AGENT_TOOLS = new Set(["spawn_agent", "task", "agent", "delegate"])
-const OWN_TOOL = /(?:^|[.:/]|_{2,})(factory_(?:step|show|brief|command))$/i
+
+/**
+ * Codex-local extension point: `factory_command` is exposed only by the Codex
+ * adapter (MCP server and daemon `/mcp/<tool>` route). The other adapters
+ * expose only the core `FACTORY_TOOLS`; broader exposure is a separate decision.
+ */
+export const CODEX_TOOLS = [...FACTORY_TOOLS, "factory_command"] as const
+export type CodexTool = (typeof CODEX_TOOLS)[number]
+
+const OWN_TOOL = new RegExp(`(?:^|[.:/]|_{2,})(${CODEX_TOOLS.join("|")})$`, "i")
 const PATH_KEYS = ["filePath", "file_path", "path", "file", "files", "paths", "pattern"]
 
 function asRecord(value: unknown): Json | undefined {
@@ -862,6 +871,7 @@ export class CodexAdapter {
           const result = await this.core.factoryBrief(input, sessionID)
           return { content: result.content, isError: result.isError }
         }
+        // Codex-local extension point; see CODEX_TOOLS.
         case "factory_command": {
           const commandText = String(args.args ?? "").trim().replace(/^\/?factory(?:\s+|$)/i, "")
           const tokens = commandText.split(/\s+/)
@@ -904,7 +914,7 @@ export class CodexAdapter {
         }
         default:
           return {
-            content: `Unknown openfactories tool "${name}". Available: factory_step, factory_show, factory_brief, factory_command.`,
+            content: `Unknown openfactories tool "${name}". Available: ${CODEX_TOOLS.join(", ")}.`,
             isError: true,
           }
       }

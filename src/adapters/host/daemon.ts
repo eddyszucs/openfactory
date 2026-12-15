@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
 import { isInside } from "../../core/paths.js"
 import { gitStatus } from "../../core/shell/shell.js"
-import type { CoreHost } from "../../core/types.js"
+import { FACTORY_TOOLS, type CoreHost, type FactoryTool } from "../../core/types.js"
 import {
   MAX_BODY_BYTES,
   type CommandResponse,
@@ -23,6 +23,12 @@ import { PACKAGE_VERSION } from "../../version.js"
 
 const STARTED_AT = Date.now()
 export const HOST_VERSION = PACKAGE_VERSION
+
+// Only core tools are routed by the Claude host; Codex-local tools such as
+// factory_command are deliberately not accepted here.
+const FACTORY_TOOL_ROUTES: Record<string, FactoryTool> = Object.fromEntries(
+  FACTORY_TOOLS.map((tool) => [`/tool/${tool}`, tool]),
+)
 
 type Outbound = { kind: "prompt"; text: string; delivery: "steer" | "queue" } | { kind: "info"; text: string }
 
@@ -363,7 +369,8 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           return
         }
 
-        if (route === "/tool/factory_step" || route === "/tool/factory_show" || route === "/tool/factory_brief") {
+        const factoryTool = FACTORY_TOOL_ROUTES[route]
+        if (factoryTool) {
           const sessionID = sessionField(body)
           if (!sessionID) {
             sendJson(res, 400, { ok: false, error: "sessionID is required" })
@@ -376,7 +383,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
           track(sessionID, directory)
           const input = isRecord(body.input) ? body.input : {}
           const result =
-            route === "/tool/factory_step"
+            factoryTool === "factory_step"
               ? await core.factoryStep(
                   {
                     factory: typeof input.factory === "string" ? input.factory : undefined,
@@ -386,7 +393,7 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
                   },
                   sessionID,
                 )
-              : route === "/tool/factory_show"
+              : factoryTool === "factory_show"
                 ? await core.factoryShow(
                     { factory: typeof input.factory === "string" ? input.factory : undefined },
                     sessionID,

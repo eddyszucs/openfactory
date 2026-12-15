@@ -4,7 +4,7 @@ import readline from "node:readline"
 import type { Readable, Writable } from "node:stream"
 import type { FormField } from "../../core/types.js"
 import { ensureDaemon, requestJson, resolveDataDirectory, VERSION } from "./discovery.js"
-import type { ToolResult } from "./adapter.js"
+import { CODEX_TOOLS, type CodexTool, type ToolResult } from "./adapter.js"
 
 export interface McpToolDefinition {
   name: string
@@ -29,9 +29,8 @@ const SESSION_PROPERTY = {
   description: "Codex thread id. Only needed when more than one session is active in this project.",
 }
 
-export const MCP_TOOLS: McpToolDefinition[] = [
-  {
-    name: "factory_step",
+const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> = {
+  factory_step: {
     description:
       "Record progress on an active factory step. Use status attested when the playbook has no machine check, and blocked to record a conflict. Returns an error when no factory is active.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -48,8 +47,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_show",
+  factory_show: {
     description:
       "Return the full playbook of an active factory and force a full injection on the next model call. Returns an error when no factory is active.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -62,8 +60,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_brief",
+  factory_brief: {
     description:
       "Return the steps and closing checks a subagent brief must carry. Use this before delegating work to a Codex subagent.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -76,8 +73,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: "factory_command",
+  // Codex-local extension point; see CODEX_TOOLS in adapter.ts.
+  factory_command: {
     description:
       "Run an Openfactories /factory command for this session: an explicit factory load, or one of list, status, why, report, show, pause, resume, skip, off, approve, revoke, new, mine, export, forget, check. Use this for every /factory request; never invent a factory. Approval, skip, forget, export, pause/resume, new and mine require the matching /factory command in the user's own prompt.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -94,7 +91,12 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
-]
+}
+
+export const MCP_TOOLS: McpToolDefinition[] = CODEX_TOOLS.map((name) => ({
+  name,
+  ...MCP_TOOL_DEFINITIONS[name],
+}))
 
 export type McpToolCaller = (
   name: string,

@@ -8,7 +8,7 @@ import { Openfactories } from "../../core/openfactories.js"
 import { gitStatus } from "../../core/shell/shell.js"
 import type { CoreHost, Observed } from "../../core/types.js"
 import { scrubCredentialEnvironment } from "../hostkit/env.js"
-import { CodexAdapter } from "./adapter.js"
+import { CODEX_TOOLS, CodexAdapter } from "./adapter.js"
 import {
   isHealthy,
   readDiscovery,
@@ -387,7 +387,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       if (request.method === "POST" && segments[0] === "mcp" && segments.length === 2) {
         const body = await readBody(request)
         const tool = decodeURIComponent(segments[1]!)
-        if (!["factory_step", "factory_show", "factory_brief", "factory_command"].includes(tool)) {
+        // Codex-local extension point: CODEX_TOOLS adds factory_command.
+        if (!CODEX_TOOLS.some((allowed) => allowed === tool)) {
           send(response, 404, { ok: false, error: `unknown openfactories tool: ${tool}` })
           return
         }

@@ -1,5 +1,10 @@
 import type { CommandResult } from "../../core/openfactories.js"
-import type { ContextInjection, Observed } from "../../core/types.js"
+import {
+  FACTORY_TOOLS,
+  type ContextInjection,
+  type FactoryTool,
+  type Observed,
+} from "../../core/types.js"
 
 /**
  * The loopback protocol between the Claude Code mod and the host daemon.
@@ -9,7 +14,7 @@ import type { ContextInjection, Observed } from "../../core/types.js"
  * framing and no request-scoped state.
  */
 
-export type ToolName = "factory_step" | "factory_show" | "factory_brief"
+export type ToolName = FactoryTool
 
 export interface SessionRequest {
   sessionID: string
@@ -78,10 +83,8 @@ export type HostResponse =
   | HealthResponse
   | FailureResponse
 
-export const TOOL_ROUTES: Record<ToolName, `/tool/${ToolName}`> = {
-  factory_step: "/tool/factory_step",
-  factory_show: "/tool/factory_show",
-  factory_brief: "/tool/factory_brief",
-}
+export const TOOL_ROUTES = Object.fromEntries(
+  FACTORY_TOOLS.map((tool) => [tool, `/tool/${tool}`]),
+) as Record<ToolName, `/tool/${ToolName}`>
 
 export const MAX_BODY_BYTES = 1024 * 1024
