@@ -7,6 +7,34 @@ import type { CoreHost } from "../core/types.js"
 
 type Storage = Map<string, unknown>
 
+const MAX_SHELL_CALLS = 64
+
+interface TrackedShellCall {
+  command: string
+  cwd: string
+  sessionID: string
+}
+
+function rememberShellCall(
+  calls: Map<string, TrackedShellCall>,
+  callID: string,
+  call: TrackedShellCall,
+): void {
+  calls.delete(callID)
+  calls.set(callID, call)
+  while (calls.size > MAX_SHELL_CALLS) {
+    const oldest = calls.keys().next().value
+    if (oldest === undefined) break
+    calls.delete(oldest)
+  }
+}
+
+function forgetShellCalls(calls: Map<string, TrackedShellCall>, sessionID: string): void {
+  for (const [callID, call] of calls) {
+    if (call.sessionID === sessionID) calls.delete(callID)
+  }
+}
+
 function builtinFactoriesDir(): string {
   return fileURLToPath(new URL("../../factories/", import.meta.url))
 }
@@ -54,7 +82,7 @@ export function createV1Plugin(): Plugin {
     const projectRoot = input.worktree || input.directory || process.cwd()
     const debug = options.debug === true || process.env.OPENFACTORIES_DEBUG === "1"
     const storage: Storage = new Map()
-    const shellCalls = new Map<string, { command: string; cwd: string }>()
+    const shellCalls = new Map<string, TrackedShellCall>()
     const expectedPluginPrompts = new Set<string>()
 
     const log = (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown) => {
@@ -264,7 +292,7 @@ export function createV1Plugin(): Plugin {
           const cwd = typeof args?.cwd === "string" ? args.cwd : projectRoot
           const shellTool = event.tool === "bash" || event.tool === "shell" || Boolean(command)
           if (shellTool && command) {
-            shellCalls.set(event.callID, { command, cwd })
+            rememberShellCall(shellCalls, event.callID, { command, cwd, sessionID: event.sessionID })
             await core.handle({
               kind: "tool",
               sessionID: event.sessionID,
@@ -327,7 +355,10 @@ export function createV1Plugin(): Plugin {
           if (type === "session.idle") await core.turnEnd(sessionID)
           else if (type === "session.execution.started") {
             await core.handle({ kind: "turn", sessionID, phase: "start" })
-          } else if (type === "session.deleted") await core.forgetSession(sessionID)
+          } else if (type === "session.deleted") {
+            forgetShellCalls(shellCalls, sessionID)
+            await core.forgetSession(sessionID)
+          }
         } catch (error) {
           log("error", "event hook failed", { error: String(error) })
         }

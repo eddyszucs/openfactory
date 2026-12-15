@@ -6,6 +6,34 @@ import type { CoreHost } from "../core/types.js"
 
 type PluginContext = Plugin.Context
 
+const MAX_SHELL_CALLS = 64
+
+interface TrackedShellCall {
+  command: string
+  cwd: string
+  sessionID: string
+}
+
+function rememberShellCall(
+  calls: Map<string, TrackedShellCall>,
+  callID: string,
+  call: TrackedShellCall,
+): void {
+  calls.delete(callID)
+  calls.set(callID, call)
+  while (calls.size > MAX_SHELL_CALLS) {
+    const oldest = calls.keys().next().value
+    if (oldest === undefined) break
+    calls.delete(oldest)
+  }
+}
+
+function forgetShellCalls(calls: Map<string, TrackedShellCall>, sessionID: string): void {
+  for (const [callID, call] of calls) {
+    if (call.sessionID === sessionID) calls.delete(callID)
+  }
+}
+
 const FACTORY_STEP_SCHEMA = {
   type: "object",
   properties: {
@@ -132,7 +160,7 @@ export function createV2Plugin() {
       const debug =
         (ctx.options as Record<string, unknown> | undefined)?.debug === true ||
         process.env.OPENFACTORIES_DEBUG === "1"
-      const shellCalls = new Map<string, { command: string; cwd: string }>()
+      const shellCalls = new Map<string, TrackedShellCall>()
       const nestedShells = new Map<string, { command: string; cwd: string }[]>()
       const pendingForms = new Map<string, { sessionID: string; prompt: string; timer?: ReturnType<typeof setTimeout> }>()
 
@@ -432,7 +460,7 @@ export function createV2Plugin() {
             const tool = event.tool.toLowerCase()
             const shellTool = tool === "bash" || tool === "shell" || tool === "sh" || Boolean(command)
             if (shellTool && command) {
-              shellCalls.set(callID, { command, cwd })
+              rememberShellCall(shellCalls, callID, { command, cwd, sessionID })
               await core.handle({ kind: "tool", sessionID, callID, tool: event.tool, phase: "before", paths: stringPaths(input), input })
               await core.handle({ kind: "shell", sessionID, callID, command, cwd })
               return
@@ -553,6 +581,7 @@ export function createV2Plugin() {
                     if (pending.timer) clearTimeout(pending.timer)
                     pendingForms.delete(formID)
                   }
+                  forgetShellCalls(shellCalls, sessionID)
                   await core.forgetSession(sessionID)
                 })
               } else if (event.type === "session.idle") {
