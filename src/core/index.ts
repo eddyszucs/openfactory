@@ -27,7 +27,7 @@ export type { FactoryReport, FactoryReportGroup, EvidenceCounts } from "./report
 export { checkFactoryLibrary, renderCheckResult, readCheckConfig } from "./check.js"
 export type { CheckFinding, CheckResult } from "./check.js"
 export { redact, redactSecrets, redactHome } from "./redact.js"
-export { runCommand, buildCommandLine, safeEnvironment, gitStatus, shellQuote } from "./shell/shell.js"
+export { runCommand, runCommandArgs, buildCommandLine, safeEnvironment, gitStatus, shellQuote } from "./shell/shell.js"
 export { INTERVIEW_QUESTIONS, interviewPrompt, MINE_PLAYBOOK, replayDraft } from "./metafactory/metafactory.js"
 export { tokenize } from "./tokenize.js"
 export { renderList, renderStatus, renderWhy, renderSteps } from "./render.js"

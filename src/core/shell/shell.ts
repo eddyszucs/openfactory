@@ -51,6 +51,13 @@ export interface CommandLine {
   windowsVerbatimArguments: boolean
 }
 
+/**
+ * Builds a shell command line for `command`.
+ *
+ * SECURITY: `command` is passed to cmd.exe or /bin/sh and is NOT injection-safe.
+ * Never pass untrusted or factory-supplied input here; use `runCommand` only
+ * for trusted constant commands and `runCommandArgs` for dynamic arguments.
+ */
 export function buildCommandLine(
   command: string,
   platform: NodeJS.Platform = process.platform,
@@ -108,19 +115,50 @@ function killProcessTree(child: ReturnType<typeof spawn>, platform: NodeJS.Platf
   child.kill()
 }
 
+/**
+ * Runs a trusted constant shell command string through cmd.exe or /bin/sh.
+ *
+ * SECURITY: the command string is NOT injection-safe and must never contain
+ * untrusted input (including factory content). Use `runCommandArgs` to pass
+ * dynamic arguments as literal argv entries without a shell.
+ */
 export function runCommand(command: string, options: RunCommandOptions = {}): Promise<CommandResult> {
   const platform = options.platform ?? process.platform
   const line = buildCommandLine(command, platform, options.env ?? process.env)
+  return runSpawn(line.file, line.args, options, platform, line.windowsVerbatimArguments)
+}
+
+/**
+ * Runs `file` directly with literal `args` and no shell (`shell: false`).
+ * Arguments may contain spaces, quotes or shell metacharacters safely.
+ */
+export function runCommandArgs(
+  file: string,
+  args: readonly string[],
+  options: RunCommandOptions = {},
+): Promise<CommandResult> {
+  const platform = options.platform ?? process.platform
+  return runSpawn(file, args, options, platform, false)
+}
+
+function runSpawn(
+  file: string,
+  args: readonly string[],
+  options: RunCommandOptions,
+  platform: NodeJS.Platform,
+  windowsVerbatimArguments: boolean,
+): Promise<CommandResult> {
   const timeoutMs = options.timeoutMs ?? 15_000
   return new Promise((resolve) => {
     let stdout = ""
     let stderr = ""
     let settled = false
     let timedOut = false
-    const child = spawn(line.file, line.args, {
+    const child = spawn(file, [...args], {
       cwd: options.cwd || os.homedir(),
       env: safeEnvironment(options.env ?? process.env),
-      windowsVerbatimArguments: line.windowsVerbatimArguments,
+      shell: false,
+      windowsVerbatimArguments,
       stdio: ["ignore", "pipe", "pipe"],
     })
     const timer = setTimeout(() => {
@@ -202,6 +240,10 @@ export async function gitStatus(cwd: string): Promise<GitStatus | undefined> {
   }
 }
 
+/**
+ * Quotes a single value for cmd.exe (win32) or POSIX sh. Exported for
+ * compatibility; prefer `runCommandArgs` over assembling quoted shell strings.
+ */
 export function shellQuote(value: string, platform: NodeJS.Platform = process.platform): string {
   if (platform === "win32") return `"${value.replaceAll('"', '""')}"`
   return `'${value.replaceAll("'", `'\\''`)}'`
