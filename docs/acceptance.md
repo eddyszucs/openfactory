@@ -1,6 +1,6 @@
 # Acceptance status
 
-The acceptance tests in `documents/specsheet.md` section 8 are live runs. The current status is below. Raw evidence from the
+The acceptance tests in `docs/specsheet.md` section 8 are live runs. The current status is below. Raw evidence from the
 2026-12-11 live run is in [`live-acceptance-results.json`](live-acceptance-results.json); the narrative and the bugs
 found are in [`live-acceptance.md`](live-acceptance.md).
 

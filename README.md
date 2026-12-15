@@ -341,9 +341,9 @@ in a pull request.
 
 ## Documentation
 
-The public contract and design documents live in [`documents/`](./documents/README.md):
-[`specsheet.md`](./documents/specsheet.md), [`architecture.md`](./documents/architecture.md),
-[`acceptance.md`](./documents/acceptance.md), the adapter plans and the OF-31 baseline.
+The public contract and design documents live in [`docs/`](./docs/README.md):
+[`specsheet.md`](./docs/specsheet.md), [`architecture.md`](./docs/architecture.md),
+[`acceptance.md`](./docs/acceptance.md), the adapter plans and the OF-31 baseline.
 
 ## Development and verification
 

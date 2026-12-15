@@ -6,7 +6,7 @@ MCP documentation on 2026-12-13 (`learn.chatgpt.com/docs/hooks.md`,
 against the Codex docs and the `openai/codex` repository and were not re-read here. Facts marked
 **Open** need a spike before implementation. See section 20.
 
-The companion document is `documents/claude-adapter-plan.md`. Both adapters share one host process
+The companion document is `docs/claude-adapter-plan.md`. Both adapters share one host process
 design (section 5); only the thin clients differ.
 
 ## 1. Scope

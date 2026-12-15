@@ -75,8 +75,7 @@
     "plugin",
     "README.md",
     "LICENSE",
-    "CONTRIBUTING.md",
-    "examples"
+    "CONTRIBUTING.md"
   ],
   "exports": {
     ".": {
