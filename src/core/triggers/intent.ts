@@ -57,21 +57,47 @@ const NEGATION_TOKENS = new Set([
 
 const NEGATION_WINDOW_TOKENS = 5
 
+/**
+ * Intent matching examines at most this many characters of the prompt. Normal
+ * prompts are far shorter; the cap bounds phrase, regex, and negation scanning
+ * on pathological inputs. Matches starting past the cap are ignored (ROB-29).
+ */
+const MAX_INTENT_MATCH_TEXT = 100_000
+
+const CLAUSE_BOUNDARY = new Set([".", ";", ":", ",", "!", "?", "\n"])
+
+function isTokenCode(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 39
+  )
+}
+
 function negatedAt(text: string, offset: number): boolean {
   // A clause boundary ends the negation's scope; "don't push yet; push after
-  // review" must match the second occurrence.
-  const prefix = text
-    .slice(0, Math.max(0, offset))
-    .split(/[.;:,!?\n]/)
-    .at(-1)!
-    .toLowerCase()
-  const tokens = [...prefix.matchAll(/[a-z0-9']+/g)].map((match) => match[0]!.replaceAll("\u2019", "'"))
-  const window = tokens.slice(-NEGATION_WINDOW_TOKENS)
-  for (const token of window) {
+  // review" must match the second occurrence. Scan backwards only as far as
+  // that boundary and the last NEGATION_WINDOW_TOKENS tokens so repeated
+  // occurrences do not rescan the prefix (ROB-29).
+  const tokens: string[] = []
+  let index = Math.max(0, Math.min(offset, text.length)) - 1
+  while (index >= 0 && tokens.length < NEGATION_WINDOW_TOKENS) {
+    if (CLAUSE_BOUNDARY.has(text[index]!)) break
+    if (isTokenCode(text.charCodeAt(index))) {
+      const end = index + 1
+      while (index >= 0 && isTokenCode(text.charCodeAt(index))) index -= 1
+      tokens.push(text.slice(index + 1, end).toLowerCase().replaceAll("\u2019", "'"))
+    } else {
+      index -= 1
+    }
+  }
+  tokens.reverse()
+  for (const token of tokens) {
     if (token.includes("n't")) return true
     if (NEGATION_TOKENS.has(token)) return true
   }
-  return /\bno need to\b/.test(window.join(" "))
+  return /\bno need to\b/.test(tokens.join(" "))
 }
 
 function phraseOccurrence(phrase: string, text: string, negationWindow: boolean): Signal {
@@ -146,7 +172,9 @@ function regexOccurrence(pattern: string, text: string, negationWindow: boolean)
  * Match intent rules and keep the suppressions that explain a non-match.
  * `matchIntent` is the small wrapper for callers that only need the match.
  */
-export function explainIntent(rules: readonly IntentRule[], text: string): IntentExplanation {
+export function explainIntent(rules: readonly IntentRule[], fullText: string): IntentExplanation {
+  const text =
+    fullText.length > MAX_INTENT_MATCH_TEXT ? fullText.slice(0, MAX_INTENT_MATCH_TEXT) : fullText
   const suppressions: IntentSuppression[] = []
   for (const [index, rule] of rules.entries()) {
     const ruleID = `intent[${index}]`

@@ -84,6 +84,32 @@ describe("intent matcher", () => {
     expect(explanation.suppressions[0]?.reason).toBe("negation")
     expect(explanation.suppressions[0]?.rule).toBe("intent[0]")
   })
+
+  it("caps the prompt length used for intent matching", () => {
+    const cap = 100_000
+    const phraseRule = [{ phrases: ["NEEDLE"] }]
+    const regexRule = [{ regex: "NEEDLE" }]
+
+    // Normal input and a match ending exactly at the cap still match.
+    expect(matchIntent(phraseRule, "NEEDLE")?.offset).toBe(0)
+    expect(matchIntent(regexRule, "NEEDLE")?.offset).toBe(0)
+    const atCap = `${"x".repeat(cap - 6)}NEEDLE`
+    expect(matchIntent(phraseRule, atCap)?.offset).toBe(cap - 6)
+    expect(matchIntent(regexRule, atCap)?.offset).toBe(cap - 6)
+
+    // A match that only exists past the cap is ignored.
+    const pastCap = `${"x".repeat(cap)}NEEDLE`
+    expect(matchIntent(phraseRule, pastCap)).toBeNull()
+    expect(matchIntent(regexRule, pastCap)).toBeNull()
+  })
+
+  it("finds a non-negated occurrence after many negated ones", () => {
+    const negated = "don't push. ".repeat(2000)
+    const text = `${negated}push now`
+    const match = matchIntent([{ phrases: ["push"] }], text)
+    expect(match?.matched).toBe("push")
+    expect(match?.offset).toBe(negated.length)
+  })
 })
 
 describe("state predicates", () => {
