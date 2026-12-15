@@ -335,6 +335,11 @@ export interface CoreHost {
     get(key: string): Promise<unknown | undefined>
     set(key: string, value: unknown): Promise<void>
     remove(key: string): Promise<void>
+    /**
+     * `next` is the last key of this page; pass it back as `after`. `undefined`
+     * means the end. Entries are sorted lexicographically and `after` is
+     * exclusive: only keys strictly greater than `after` are returned.
+     */
     scan?(options: { prefix: string; limit?: number; after?: string }): Promise<{
       entries: { key: string; value: unknown }[]
       next?: string

@@ -189,9 +189,9 @@ describe("Claude host storage", () => {
 
     const first = await storage.scan!({ prefix: "ledger/", limit: 2 })
     expect(first.entries.map((entry) => entry.key)).toEqual(["ledger/a", "ledger/b"])
-    expect(first.next).toBe("ledger/c")
+    expect(first.next).toBe("ledger/b")
 
-    const second = await storage.scan!({ prefix: "ledger/", limit: 10, after: "ledger/b" })
+    const second = await storage.scan!({ prefix: "ledger/", limit: 10, after: first.next })
     expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/c", "ledger/parent#agent:child"])
     expect(second.entries[1]?.value).toEqual({ value: "child" })
     expect(second.next).toBeUndefined()

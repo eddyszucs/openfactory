@@ -120,8 +120,9 @@ export function createFileStorage(options: FileStorageOptions): Storage {
           .catch(() => undefined)
         entries.push({ key, value })
       }
-      const nextIndex = index + limit
-      return { entries, next: nextIndex < keys.length ? keys[nextIndex] : undefined }
+      // `next` is the last key in this page: the next call asks for keys after it.
+      const next = index + limit < keys.length ? page[page.length - 1] : undefined
+      return { entries, next }
     },
   }
 }

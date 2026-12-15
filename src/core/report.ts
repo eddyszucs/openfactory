@@ -21,7 +21,7 @@ export async function collectLedgers(
   extra: Iterable<SessionLedger> = [],
 ): Promise<SessionLedger[]> {
   const bySession = new Map<string, SessionLedger>()
-  const scan = host.storage.scan
+  const scan = host.storage.scan?.bind(host.storage)
   if (scan) {
     let after: string | undefined
     for (let page = 0; page < 1000; page += 1) {

@@ -39,11 +39,13 @@ function pathsFromArgs(args: unknown): string[] {
 function memoryScan(storage: Storage, prefix: string, after?: string, limit = 100) {
   const keys = [...storage.keys()].filter((key) => key.startsWith(prefix)).sort()
   const start = after ? keys.findIndex((key) => key > after) : 0
-  const slice = keys.slice(start === -1 ? keys.length : start, (start === -1 ? keys.length : start) + limit)
-  const nextIndex = (start === -1 ? keys.length : start) + limit
+  const index = start === -1 ? keys.length : start
+  const slice = keys.slice(index, index + limit)
+  // `next` is the last key in this page: the next call asks for keys after it.
+  const next = index + limit < keys.length ? slice[slice.length - 1] : undefined
   return {
     entries: slice.map((key) => ({ key, value: storage.get(key) })),
-    next: nextIndex < keys.length ? keys[nextIndex] : undefined,
+    next,
   }
 }
 

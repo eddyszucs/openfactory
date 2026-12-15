@@ -65,9 +65,17 @@ describe("V2 adapter against a fake context", () => {
         remove: async (key: string) => {
           storage.delete(key)
         },
-        scan: async ({ prefix }: { prefix: string }) => ({
-          entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
-        }),
+        scan: async ({ prefix, after, limit }: { prefix: string; after?: string; limit?: number }) => {
+          const keys = [...storage.keys()].filter((key) => key.startsWith(prefix)).sort()
+          const start = after ? keys.findIndex((key) => key > after) : 0
+          const index = start === -1 ? keys.length : start
+          const pageLimit = limit ?? 100
+          const slice = keys.slice(index, index + pageLimit)
+          return {
+            entries: slice.map((key) => ({ key, value: storage.get(key) })),
+            next: index + pageLimit < keys.length ? slice[slice.length - 1] : undefined,
+          }
+        },
       },
       skill: {
         list: async () => ({ location: { directory: root }, data: [] }),
