@@ -627,4 +627,66 @@ describe("Claude Code mod", () => {
       await fs.rm(base, { recursive: true, force: true })
     }
   })
+
+  it("negative-caches failed daemon launches during the cooldown and retries after it", async () => {
+    const fake = registerFake()
+    let now = 1_000_000
+    register(fake.on, { now: () => now })
+    const root = "C:/repo"
+    const $ = fakeDollar("session-1", root)
+    let launches = 0
+    let failLaunch = true
+    let throwNextEvent = false
+    $.process.run = async () => {
+      launches += 1
+      if (failLaunch) return { exitCode: 1, stdout: "", stderr: "broken node" }
+      return {
+        exitCode: 0,
+        stdout: `OPENFACTORIES_DAEMON ${JSON.stringify({ port: 12345, project: root, version: "test" })}`,
+        stderr: "",
+      }
+    }
+    $.process.hookEnv = async () => ({ CLAUDE_PLUGIN_ROOT: "C:/plugin" })
+    $.env.get = async () => undefined
+    $.fs.read = async () => {
+      throw new Error("missing")
+    }
+    let eventPosts = 0
+    $.http.fetch = async (url: string) => {
+      if (url.endsWith("/health")) {
+        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+      }
+      if (throwNextEvent) {
+        throwNextEvent = false
+        throw new Error("connection dropped")
+      }
+      if (url.endsWith("/event")) eventPosts += 1
+      return { status: 200, ok: true, text: '{"ok":true}', headers: {} }
+    }
+
+    const submit = (text: string) =>
+      fake.find("prompt.submit")($, { text, origin: { kind: "composer" } }, async (event: unknown) => event)
+
+    await submit("one")
+    await submit("two")
+    // Pre-fix this is 2: the failed launch is retried on the next hook.
+    expect(launches).toBe(1)
+
+    now += 30_000
+    await submit("three")
+    expect(launches).toBe(2)
+
+    now += 30_000
+    failLaunch = false
+    eventPosts = 0
+    await submit("four")
+    expect(launches).toBe(3)
+    expect(eventPosts).toBeGreaterThan(0)
+
+    // A successful launch clears the failure cache, so a dropped connection is
+    // relaunched immediately without waiting for another cooldown.
+    throwNextEvent = true
+    await submit("five")
+    expect(launches).toBe(4)
+  })
 })

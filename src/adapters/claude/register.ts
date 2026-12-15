@@ -68,6 +68,7 @@ interface DiscoveryFile {
 export interface AdapterState {
   options: ClaudeModOptions
   connections: Map<string, Promise<Connection>>
+  failedUntil: Map<string, number>
   injections: Map<string, InjectionState>
   roots: Map<string, string>
   directories: Map<string, string>
@@ -86,11 +87,13 @@ const TOOL_DESCRIPTION =
   "Only meaningful while an Openfactories playbook block is active in this conversation. "
 
 const REMINDER_REFUSED = /(stopped and nobody has sent input since|was removed from the queue before it ran)/i
+const LAUNCH_FAILURE_COOLDOWN_MS = 30_000
 
 function stateFor(options: ClaudeModOptions): AdapterState {
   return {
     options,
     connections: new Map(),
+    failedUntil: new Map(),
     injections: new Map(),
     roots: new Map(),
     directories: new Map(),
@@ -344,10 +347,23 @@ async function ensureConnection(
   const key = normalizeRoot(root)
   const existing = state.connections.get(key)
   if (existing) return existing
-  const pending = launchDaemon($, root, options).catch((error) => {
-    state.connections.delete(key)
-    throw error
-  })
+  const now = options.now?.() ?? Date.now()
+  const failedUntil = state.failedUntil.get(key)
+  if (failedUntil !== undefined) {
+    if (now < failedUntil) throw new Error("Openfactories host did not start")
+    state.failedUntil.delete(key)
+  }
+  const pending = launchDaemon($, root, options).then(
+    (connection) => {
+      state.failedUntil.delete(key)
+      return connection
+    },
+    (error) => {
+      state.connections.delete(key)
+      state.failedUntil.set(key, (options.now?.() ?? Date.now()) + LAUNCH_FAILURE_COOLDOWN_MS)
+      throw error
+    },
+  )
   state.connections.set(key, pending)
   return pending
 }
