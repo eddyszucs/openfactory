@@ -60,6 +60,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
+    "effect": "4.1.0",
     "zod": "4.6.7"
   },
   "engines": {
