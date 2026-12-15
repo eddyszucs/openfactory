@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import type { ChildProcess } from "node:child_process"
 import { createHash } from "node:crypto"
 import { promises as fs } from "node:fs"
 import http from "node:http"
@@ -7,6 +7,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { canonicalKey } from "../../core/paths.js"
 import { PACKAGE_VERSION } from "../../version.js"
+import { spawnNode } from "../hostkit/spawn.js"
 
 export const VERSION = PACKAGE_VERSION
 
@@ -245,7 +246,8 @@ function defaultSpawn(context: {
   }
   const script = daemonScriptPath()
   try {
-    const child = spawn(process.execPath, [script, "--project", context.projectDirectory, "--data", context.dataDirectory], {
+    const child = spawnNode({
+      args: [script, "--project", context.projectDirectory, "--data", context.dataDirectory],
       cwd: context.projectDirectory,
       detached: true,
       stdio: "ignore",

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 import { Openfactories } from "../../core/openfactories.js"
 import { gitStatus } from "../../core/shell/shell.js"
 import type { CoreHost, Observed } from "../../core/types.js"
+import { scrubCredentialEnvironment } from "../hostkit/env.js"
 import { CodexAdapter } from "./adapter.js"
 import {
   isHealthy,
@@ -62,7 +63,6 @@ export interface CodexDaemon {
 const MAX_BODY = 1024 * 1024
 const DEFAULT_LOG_MAX_BYTES = 5 * 1024 * 1024
 
-const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
 const SAFE_ENV = new Set([
   "PATH",
   "PATHEXT",
@@ -93,14 +93,7 @@ const SAFE_ENV_PREFIX = /^(OPENFACTORIES_|PLUGIN_|CLAUDE_PLUGIN_|NODE_|LC_)/
  * narrower allowlist from `safeEnvironment`.
  */
 export function scrubEnvironment(env: NodeJS.ProcessEnv = process.env): string[] {
-  const removed: string[] = []
-  for (const key of Object.keys(env)) {
-    if (SAFE_ENV.has(key) || SAFE_ENV_PREFIX.test(key)) continue
-    if (!CREDENTIAL_SHAPE.test(key)) continue
-    delete env[key]
-    removed.push(key)
-  }
-  return removed
+  return scrubCredentialEnvironment(env, (key) => SAFE_ENV.has(key) || SAFE_ENV_PREFIX.test(key))
 }
 
 function builtinFactoriesDir(): string {

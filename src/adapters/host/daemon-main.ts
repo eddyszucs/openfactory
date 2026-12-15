@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process"
 import { promises as fs } from "node:fs"
 import path from "node:path"
+import { scrubCredentialEnvironment } from "../hostkit/env.js"
+import { spawnNode } from "../hostkit/spawn.js"
 import { startHostDaemon, HOST_VERSION } from "./daemon.js"
 
 interface Arguments {
@@ -113,13 +114,10 @@ function parse(argv: readonly string[]): Arguments {
 }
 
 const TOKEN_ENV = "OPENFACTORIES_DAEMON_TOKEN"
-const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
 
 /** The daemon inherits Claude Code's environment; drop anything credential-shaped. */
 export function scrubEnvironment(env: NodeJS.ProcessEnv = process.env): void {
-  for (const key of Object.keys(env)) {
-    if (CREDENTIAL_SHAPE.test(key)) delete env[key]
-  }
+  scrubCredentialEnvironment(env)
 }
 
 function sleep(ms: number): Promise<void> {
@@ -147,12 +145,14 @@ async function launchDetached(args: Arguments, argv: readonly string[]): Promise
     console.error("openfactories host: cannot locate the daemon script")
     return 2
   }
-  const child = spawn(process.execPath, [script, ...childArguments, "--daemon-child"], {
+  const child = spawnNode({
+    args: [script, ...childArguments, "--daemon-child"],
     detached: true,
     stdio: "ignore",
     windowsHide: true,
     cwd: project,
-    env: { ...process.env, [TOKEN_ENV]: args.token },
+    env: process.env,
+    extraEnv: { [TOKEN_ENV]: args.token },
   })
   child.unref()
 

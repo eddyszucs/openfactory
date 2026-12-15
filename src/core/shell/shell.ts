@@ -3,9 +3,12 @@ import os from "node:os"
 import path from "node:path"
 
 /**
- * The only module that spawns a process (architecture section 2). It builds the
- * command line by hand for cmd.exe and passes an allowlisted environment, so a
- * subprocess never inherits harness credentials (OF-26, A-8).
+ * The only module in core that spawns a process (architecture section 2). It
+ * builds the command line by hand for cmd.exe and passes an allowlisted
+ * environment, so a subprocess never inherits harness credentials. Adapter
+ * daemon re-execs go through `src/adapters/hostkit/spawn.ts`. OF-26 guarantees
+ * factory content is never executed by the plugin and subprocesses get an
+ * allowlisted environment (A-8).
  */
 
 const ALLOWLIST = new Set([
