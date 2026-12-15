@@ -9,5 +9,5 @@ Public contract and design documents for Openfactories.
 - [`claude-adapter-plan.md`](./claude-adapter-plan.md) and [`codex-adapter-plan.md`](./codex-adapter-plan.md) — adapter design and deviations.
 - [`p0-observations.md`](./p0-observations.md) — host observation notes.
 
-The `docs/` directory is a local-only working area (gitignored) for private notes,
+The `notes/` directory is a local-only working area (gitignored) for private notes,
 improvement proposals and issue tracking; it is not part of the published repository.

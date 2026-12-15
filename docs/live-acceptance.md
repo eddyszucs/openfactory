@@ -19,9 +19,9 @@ Run the suite while the desktop background service is up:
 
 ```bash
 npm run build
-npm run test:live               # all scenarios, merging into documents/live-acceptance-results.json
+npm run test:live               # all scenarios, merging into docs/live-acceptance-results.json
 npm run test:live -- A-1 A-3    # selected scenarios
-npm run test:baseline           # OF-31 A/B and digest compliance, writing documents/baseline.md
+npm run test:baseline           # OF-31 A/B and digest compliance, writing docs/baseline.md
 ```
 
 The harness resolves the bundled CLI from `%APPDATA%\ai.opencode.desktop\cli\2.5.1-x64\opencode-cli.exe`; set

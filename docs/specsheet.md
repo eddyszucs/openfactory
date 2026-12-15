@@ -2,8 +2,8 @@
 
 Status: implemented, 2026-12-15 (draft 2 was 2026-12-11). OpenCode V2/V1, Claude Code and Codex adapters, the
 host-free check CLI and the Codex MCP server ship. Requirements OF-1...OF-39 are implemented and tested except the
-deliberately live-only OF-31 baseline; acceptance status lives in `documents/acceptance.md`. The companion file
-`documents/architecture.md` says how it is put together.
+deliberately live-only OF-31 baseline; acceptance status lives in `docs/acceptance.md`. The companion file
+`docs/architecture.md` says how it is put together.
 
 Changes in draft 2: D-1 to D-4 are resolved (section 10). The library is now two layers, repo and global. Several
 factories may be active at once, ordered by stage and limited to one per scope, which changed the ledger, the injection
@@ -453,8 +453,8 @@ model only, so each needs re-measuring per model.
 | --- | --- | --- |
 | opencode V2 | Primary | `@opencode/plugin` 2.x; exact version pinned at build time |
 | opencode V1 | Supported from the same entrypoint | Object form with `server()`; docs state 1.18.29 and newer |
-| Claude Code | Shipped | `src/adapters/claude/` hooks module + `src/adapters/host/` loopback daemon; hook payloads verified against shipped adapter tests, see `documents/claude-adapter-plan.md` |
-| Codex | Shipped | `src/adapters/codex/` hooks + daemon + MCP stdio server; see `documents/architecture.md` §4.1 and `documents/codex-adapter-plan.md` |
+| Claude Code | Shipped | `src/adapters/claude/` hooks module + `src/adapters/host/` loopback daemon; hook payloads verified against shipped adapter tests, see `docs/claude-adapter-plan.md` |
+| Codex | Shipped | `src/adapters/codex/` hooks + daemon + MCP stdio server; see `docs/architecture.md` §4.1 and `docs/codex-adapter-plan.md` |
 | Other hook harnesses | Adapter target | Skills and commands are portable; hook payload details are unverified |
 | Harnesses without hooks | Explicit mode only | The factory still works as a plain skill |
 

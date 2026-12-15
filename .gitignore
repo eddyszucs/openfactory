@@ -11,7 +11,7 @@ coverage/
 /plugin/skills/
 
 # Private notes and local agent instructions
-/docs/
+/notes/
 /AGENTS.md
 
 # Local OpenCode / factory libraries and environment files

@@ -1,5 +1,0 @@
-{
-  "source": { "include": ["src/**", "app/**"], "exclude": ["**/*.md", "**/generated/**"] },
-  "commands": { "test": "(?i)^(npm|pnpm|yarn|bun) (run )?test", "ci": "(?i)^gh (run|pr) " },
-  "disable": ["pr-review"]
-}

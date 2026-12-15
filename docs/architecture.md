@@ -1,6 +1,6 @@
 # Openfactories: architecture
 
-Status: implemented, 2026-12-15 (draft 2 was 2026-12-11). Companion to `documents/specsheet.md`; requirement ids (OF-n),
+Status: implemented, 2026-12-15 (draft 2 was 2026-12-11). Companion to `docs/specsheet.md`; requirement ids (OF-n),
 decisions (D-n), risks (R-n) and acceptance tests (A-n) are defined there and used here without restating them.
 Four adapters (OpenCode V2/V1, Claude Code, Codex), the host-free check CLI and the Codex MCP server ship.
 
@@ -77,7 +77,7 @@ openfactories/
     metafactory-mine/SKILL.md
   scripts/                  build and generated-event checks
   plugin/                   Claude Code plugin tree (generated + manifest)
-  documents/
+  docs/
     specsheet.md
     architecture.md
 ```
