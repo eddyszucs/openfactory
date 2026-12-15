@@ -10,8 +10,14 @@ function safeSegment(segment: string): string {
 }
 
 function keyToFile(root: string, key: string): string {
-  const segments = key.split("/").filter(Boolean).map(safeSegment)
-  return path.join(root, ...segments) + ".json"
+  const rawSegments = key.split("/").filter(Boolean)
+  if (rawSegments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error(`storage key contains a traversal segment: ${key}`)
+  }
+  const segments = rawSegments.map(safeSegment)
+  const file = path.join(root, ...segments) + ".json"
+  if (!isInside(root, file)) throw new Error(`storage key escapes storage root: ${key}`)
+  return file
 }
 
 function fileToKey(root: string, file: string): string {
@@ -90,11 +96,12 @@ export class FileStorage implements Storage {
   }
 
   async get(key: string): Promise<unknown | undefined> {
+    const file = keyToFile(this.root, key)
     if (this.cache.has(key)) return this.cache.get(key)
     if (this.loaded.has(key)) return undefined
     this.loaded.add(key)
     try {
-      const text = await fs.readFile(keyToFile(this.root, key), "utf8")
+      const text = await fs.readFile(file, "utf8")
       const value: unknown = JSON.parse(text)
       this.cache.set(key, value)
       return value
@@ -104,10 +111,11 @@ export class FileStorage implements Storage {
   }
 
   async set(key: string, value: unknown): Promise<void> {
+    const file = keyToFile(this.root, key)
     this.cache.set(key, value)
     this.loaded.add(key)
     try {
-      await writeAtomic(keyToFile(this.root, key), JSON.stringify(value))
+      await writeAtomic(file, JSON.stringify(value))
     } catch (error) {
       this.warnOnce(`cannot write ${key} under ${this.root}; keeping it in memory for this daemon`, {
         error: String(error),
@@ -116,9 +124,10 @@ export class FileStorage implements Storage {
   }
 
   async remove(key: string): Promise<void> {
+    const file = keyToFile(this.root, key)
     this.cache.delete(key)
     this.loaded.add(key)
-    await fs.unlink(keyToFile(this.root, key)).catch(() => undefined)
+    await fs.unlink(file).catch(() => undefined)
   }
 
   async scan(options: { prefix: string; limit?: number; after?: string }): Promise<{

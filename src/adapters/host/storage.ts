@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
+import { isInside } from "../../core/paths.js"
 import type { CoreHost } from "../../core/types.js"
 
 /**
@@ -29,6 +30,9 @@ function decodeSegment(segment: string): string {
 export function storageKeyToRelative(key: string): string {
   if (!key.trim()) throw new Error("storage key is empty")
   const segments = key.split("/").filter((segment) => segment !== "")
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error(`storage key contains a traversal segment: ${key}`)
+  }
   return `${segments.map(encodeSegment).join(path.sep)}.json`
 }
 
@@ -67,7 +71,14 @@ export function createFileStorage(options: FileStorageOptions): Storage {
   const root = path.resolve(options.root)
   const log = options.log ?? (() => undefined)
 
-  const fileFor = (key: string) => path.join(root, storageKeyToRelative(key))
+  const fileFor = (key: string) => {
+    const file = path.join(root, storageKeyToRelative(key))
+    if (!isInside(root, file)) {
+      log("warn", "storage key escapes state root", { key })
+      throw new Error(`storage key escapes state root: ${key}`)
+    }
+    return file
+  }
 
   return {
     get: async (key) => {
