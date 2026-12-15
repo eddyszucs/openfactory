@@ -760,4 +760,113 @@ describe("Claude Code mod", () => {
     expect(nextCalls).toBe(1)
     expect(outcome).toMatchObject({ decision: "deny" })
   })
+
+  it("runs the fail-open fallback inside hooks when setup throws before next", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+
+    let promptNextCalls = 0
+    const promptEvent = { text: "hello", origin: { kind: "composer" } }
+    const promptNext = async (event: unknown) => {
+      promptNextCalls += 1
+      return { event, via: "prompt" }
+    }
+    await expect(find("prompt.submit")($, promptEvent, promptNext)).resolves.toEqual({
+      event: promptEvent,
+      via: "prompt",
+    })
+    expect(promptNextCalls).toBe(1)
+
+    let toolNextCalls = 0
+    const toolEvent = { tool: "Write", tool_use_id: "call-1", file_path: "src/a.ts" }
+    const toolNext = async (event: unknown) => {
+      toolNextCalls += 1
+      return { event, via: "tool" }
+    }
+    await expect(find("tool.call")($, toolEvent, toolNext)).resolves.toEqual({
+      event: toolEvent,
+      via: "tool",
+    })
+    expect(toolNextCalls).toBe(1)
+
+    let offerNextCalls = 0
+    const offerEvent = { tool: "mcp__openfactories__factory_step", for: "list" }
+    const offerNext = async (event: unknown) => {
+      offerNextCalls += 1
+      return { event, via: "offer" }
+    }
+    await expect(
+      find("tool.offer", { tool: "mcp__openfactories__factory_step" })($, offerEvent, offerNext),
+    ).resolves.toEqual({
+      event: offerEvent,
+      via: "offer",
+    })
+    expect(offerNextCalls).toBe(1)
+
+    let compactNextCalls = 0
+    const compactNext = async (event: unknown) => {
+      compactNextCalls += 1
+      return { event, via: "compact" }
+    }
+    await expect(find("session.compact")($, { trigger: "manual" }, compactNext)).resolves.toEqual({
+      event: { trigger: "manual" },
+      via: "compact",
+    })
+    expect(compactNextCalls).toBe(1)
+
+    let commandNextCalls = 0
+    const commandNext = async (event: unknown) => {
+      commandNextCalls += 1
+      return event
+    }
+    await expect(
+      find("command.run", { command: "factory" })($, { command: "factory", args: "status" }, commandNext),
+    ).resolves.toEqual({ text: "Openfactories command failed." })
+    expect(commandNextCalls).toBe(0)
+
+    let checkNextCalls = 0
+    const checkNext = async () => {
+      checkNextCalls += 1
+      return { decision: "ask" }
+    }
+    await expect(find("tool.check")($, { tool: "Write" }, checkNext)).resolves.toEqual({
+      decision: "deny",
+      reason: "Openfactories could not check this tool call.",
+    })
+    expect(checkNextCalls).toBe(1)
+  })
+
+  it("keeps the own-tool denial fallback and its next.called passthrough", async () => {
+    const { transport } = fakeTransport(() => ({ ok: true }))
+    const { find, $ } = createAdapter({ transport })
+    $.session.id = async () => {
+      throw new Error("session lookup failed")
+    }
+    const hook = find("tool.call", { tool: "mcp__openfactories__factory_step" })
+    const event = { tool: "mcp__openfactories__factory_step", factory: "coding", step: 1, status: "done" }
+
+    let denialNextCalls = 0
+    const denialNext = async (input: unknown) => {
+      denialNextCalls += 1
+      return input
+    }
+    await expect(hook($, event, denialNext)).resolves.toEqual({
+      deny: "Openfactories failed, so the factory step was not recorded.",
+    })
+    expect(denialNextCalls).toBe(0)
+
+    let calledNextCalls = 0
+    const calledNext = Object.assign(
+      async (input: unknown) => {
+        calledNextCalls += 1
+        return { event: input, via: "own" }
+      },
+      { called: true },
+    )
+    await expect(hook($, event, calledNext)).resolves.toEqual({ event, via: "own" })
+    expect(calledNextCalls).toBe(1)
+  })
 })
