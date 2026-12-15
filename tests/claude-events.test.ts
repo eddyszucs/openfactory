@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
-import ts from "typescript"
 import { describe, expect, it } from "vitest"
 import { generateFromSource } from "../scripts/gen-claude-events.mjs"
 import { OBSERVED_BUILDERS, OBSERVED_KINDS } from "../src/adapters/claude/events.generated.js"
@@ -8,35 +9,56 @@ import { OBSERVED_BUILDERS, OBSERVED_KINDS } from "../src/adapters/claude/events
 const root = process.cwd()
 const coreTypesPath = path.join(root, "src", "core", "types.ts")
 const generatedPath = path.join(root, "src", "adapters", "claude", "events.generated.ts")
+const tscPath = path.join(root, "node_modules", "typescript", "bin", "tsc")
 
 /** Extract `Observed["kind"]` literals independently of the generator. */
 function coreObservedKinds(): string[] {
   const sourceText = readFileSync(coreTypesPath, "utf8")
-  const source = ts.createSourceFile(coreTypesPath, sourceText, ts.ScriptTarget.Latest, true)
-  let observed: ts.TypeAliasDeclaration | undefined
-  source.forEachChild((node) => {
-    if (ts.isTypeAliasDeclaration(node) && node.name.text === "Observed") observed = node
-  })
-  if (!observed) throw new Error("src/core/types.ts does not declare Observed")
-  const alias: ts.TypeAliasDeclaration = observed
-  const members = ts.isUnionTypeNode(alias.type) ? alias.type.types : [alias.type]
-  return members.map((member) => {
-    if (!ts.isTypeLiteralNode(member))
-      throw new Error("Observed member is not an object literal type")
-    const kind = member.members.find(
-      (property) => ts.isPropertySignature(property) && property.name.getText(source) === "kind",
+  const alias = /\btype\s+Observed\s*=/.exec(sourceText)
+  if (!alias) throw new Error("src/core/types.ts does not declare Observed")
+  const tail = sourceText.slice(alias.index + alias[0].length)
+  const nextDeclaration = /\n\s*(?:export|declare|interface|type|const|class|function)\b/.exec(tail)
+  const unionText = nextDeclaration ? tail.slice(0, nextDeclaration.index) : tail
+  const kinds: string[] = []
+  for (const match of unionText.matchAll(/\bkind\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+    kinds.push(JSON.parse(`"${match[1]}"`))
+  }
+  if (kinds.length === 0) throw new Error("Observed member has no string literal kind")
+  return kinds
+}
+
+/** Type-check the generated module in isolation with the project's TypeScript. */
+function typecheckGeneratedEvents(): string[] {
+  const dir = mkdtempSync(path.join(tmpdir(), "openfactories-claude-events-"))
+  try {
+    const configPath = path.join(dir, "tsconfig.json")
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        compilerOptions: {
+          noEmit: true,
+          strict: true,
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          skipLibCheck: true,
+          types: [],
+        },
+        files: [generatedPath],
+      }),
+      "utf8",
     )
-    if (
-      !kind ||
-      !ts.isPropertySignature(kind) ||
-      !kind.type ||
-      !ts.isLiteralTypeNode(kind.type) ||
-      !ts.isStringLiteral(kind.type.literal)
-    ) {
-      throw new Error("Observed member has no string literal kind")
-    }
-    return kind.type.literal.text
-  })
+    const result = spawnSync(process.execPath, [tscPath, "-p", configPath, "--noEmit"], {
+      cwd: root,
+      encoding: "utf8",
+    })
+    if (result.error) throw result.error
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim()
+    if (result.status === 0) return output ? output.split(/\r?\n/) : []
+    return output ? output.split(/\r?\n/) : [`tsc exited with status ${result.status}`]
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 const SAMPLES: Record<string, Record<string, unknown>> = {
@@ -88,21 +110,7 @@ describe("Claude generated Observed events", () => {
       /^\s*import\s+type\s+\{[^}]*\bObserved\b[^}]*\}\s+from\s+"\.\.\/\.\.\/core\/types\.js"/m,
     )
 
-    const program = ts.createProgram([generatedPath], {
-      noEmit: true,
-      strict: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      skipLibCheck: true,
-      types: [],
-    })
-    const diagnostics = ts.getPreEmitDiagnostics(program)
-    expect(
-      diagnostics.map((diagnostic) =>
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-      ),
-    ).toEqual([])
+    expect(typecheckGeneratedEvents()).toEqual([])
   })
 
   it("keeps the Claude hooks source type-checked against Observed without runtime imports", () => {
