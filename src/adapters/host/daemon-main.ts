@@ -112,6 +112,7 @@ function parse(argv: readonly string[]): Arguments {
   return parsed
 }
 
+const TOKEN_ENV = "OPENFACTORIES_DAEMON_TOKEN"
 const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
 
 /** The daemon inherits Claude Code's environment; drop anything credential-shaped. */
@@ -151,6 +152,7 @@ async function launchDetached(args: Arguments, argv: readonly string[]): Promise
     stdio: "ignore",
     windowsHide: true,
     cwd: project,
+    env: { ...process.env, [TOKEN_ENV]: args.token },
   })
   child.unref()
 
@@ -185,6 +187,10 @@ async function launchDetached(args: Arguments, argv: readonly string[]): Promise
 
 export async function runDaemonCli(argv: readonly string[]): Promise<number> {
   const args = parse(argv)
+  if (!args.token) {
+    const fromEnv = process.env[TOKEN_ENV]
+    if (fromEnv) args.token = fromEnv
+  }
   scrubEnvironment()
   if (args.detach && !args.daemonChild) return launchDetached(args, argv)
   if (!args.project) {

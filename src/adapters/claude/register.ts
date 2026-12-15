@@ -135,15 +135,15 @@ async function debugFor($: ModApi, options: ClaudeModOptions): Promise<boolean> 
   }
 }
 
-function daemonArguments(root: string, script: string, token: string, options: ClaudeModOptions, debug: boolean): string[] {
+const TOKEN_ENV = "OPENFACTORIES_DAEMON_TOKEN"
+
+function daemonArguments(root: string, script: string, options: ClaudeModOptions, debug: boolean): string[] {
   const argv = [
     "node",
     script,
     "--detach",
     "--port",
     "0",
-    "--token",
-    token,
     "--project",
     root,
     "--discovery",
@@ -297,9 +297,13 @@ async function launchDaemon($: ModApi, root: string, options: ClaudeModOptions):
   const script = daemonScript(environment.CLAUDE_PLUGIN_ROOT)
   const token = randomHex(32)
   const debug = await debugFor($, options)
-  const argv = daemonArguments(root, script, token, options, debug)
+  const argv = daemonArguments(root, script, options, debug)
 
-  const result = await $.process.run(argv, { cwd: root, timeoutMs: 20_000 }).catch((error: unknown) => ({
+  const result = await $.process.run(argv, {
+    cwd: root,
+    timeoutMs: 20_000,
+    env: { [TOKEN_ENV]: token },
+  }).catch((error: unknown) => ({
     exitCode: 1,
     stdout: "",
     stderr: String((error as Error)?.message ?? error),

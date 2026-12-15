@@ -541,6 +541,51 @@ describe("Claude Code mod", () => {
     expect(argv[argv.indexOf("--idle-ms") + 1]).toBe("300000")
   })
 
+  it("passes the daemon bearer token through the environment, not argv, and still connects", async () => {
+    const fake = registerFake()
+    register(fake.on)
+    const root = "C:/repo"
+    const $ = fakeDollar("session-1", root)
+    const launches: { argv: string[]; init: any }[] = []
+    $.process.run = async (argv: string[], init: unknown) => {
+      launches.push({ argv, init })
+      return {
+        exitCode: 0,
+        stdout: `OPENFACTORIES_DAEMON ${JSON.stringify({ port: 12345, project: root, version: "test" })}`,
+        stderr: "",
+      }
+    }
+    $.process.hookEnv = async () => ({ CLAUDE_PLUGIN_ROOT: "C:/plugin" })
+    $.env.get = async () => undefined
+    $.fs.read = async () => {
+      throw new Error("missing")
+    }
+    const requests: { url: string; init: any }[] = []
+    $.http.fetch = async (url: string, init: any = {}) => {
+      requests.push({ url, init })
+      if (url.endsWith("/health")) {
+        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+      }
+      return { status: 200, ok: true, text: '{"ok":true}', headers: {} }
+    }
+
+    await fake.find("prompt.submit")($, { text: "hello", origin: { kind: "composer" } }, async (event: unknown) => event)
+    expect(launches).toHaveLength(1)
+    const argv = launches[0]!.argv
+    const tokenIndex = argv.indexOf("--token")
+    // Pre-fix this fails: the token and its flag are on the command line.
+    expect(tokenIndex).toBe(-1)
+    expect(argv.some((argument) => argument.startsWith("--token"))).toBe(false)
+    const token = launches[0]!.init?.env?.OPENFACTORIES_DAEMON_TOKEN
+    expect(typeof token).toBe("string")
+    expect(token.length).toBeGreaterThan(0)
+    expect(argv).not.toContain(token)
+    expect(argv.join(" ")).not.toContain(token)
+
+    const event = requests.find((request) => request.url.endsWith("/event"))
+    expect(event?.init.headers.authorization).toBe(`Bearer ${token}`)
+  })
+
   it("reaches the generated daemon through the loopback transport and discovery file", async () => {
     const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-claude-transport-"))
     const root = path.join(base, "repo")
