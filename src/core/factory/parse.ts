@@ -494,8 +494,21 @@ export function parseFactory(input: ParseFactoryInput): Factory {
   }
 
   const metadata = metadataOf(frontmatter)
+  const knownMetadataKeys = new Set([
+    "scope",
+    "stage",
+    "triggers",
+    "engage",
+    "requires",
+    "closing",
+    "budget",
+  ])
   for (const key of Object.keys(metadata)) {
-    if (key.startsWith("openfactories/") || key === "opencode/autoinvoke") continue
+    // `opencode/autoinvoke` is the documented legacy alias for current metadata.
+    if (key === "opencode/autoinvoke") continue
+    if (key.startsWith("openfactories/")) {
+      if (knownMetadataKeys.has(key.slice("openfactories/".length))) continue
+    }
     findings.push({
       level: "warning",
       rule: "metadata-unknown",

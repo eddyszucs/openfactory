@@ -143,23 +143,11 @@ export interface Factory {
   disabled?: boolean
 }
 
-/** The immutable slice of a factory that a run keeps for its lifetime. */
-export interface RunFactory {
-  id: string
-  layer: FactoryLayer
-  name: string
-  description: string
-  body: string
-  hash: string
-  scope: string
-  stage: Stage
-  steps: StepInfo[]
-  closing: ClosingStep[]
-  /** Engagement rules are snapshotted so a deleted file cannot change the run. */
-  engage: Predicate[]
-  /** State rules are snapshotted for the same reason. */
-  state: Predicate[]
-}
+/**
+ * The snapshot of a factory that a run keeps for its lifetime. It is the full
+ * `Factory` shape so a new field cannot be dropped by a hand-written list.
+ */
+export type RunFactory = Factory
 
 export interface Evidence {
   rule: string

@@ -251,20 +251,24 @@ function normalizeRunFactory(value: unknown): RunFactory | undefined {
       if (predicate) state.push(predicate)
     }
   }
-  return {
-    id,
-    layer,
-    name: typeof name === "string" ? name : "",
-    description: typeof description === "string" ? description : "",
-    body,
-    hash,
-    scope,
-    stage: stage as Stage,
-    steps,
-    closing,
-    engage,
-    state,
+  const normalized: Record<string, unknown> = {}
+  for (const key of safeKeys(value)) {
+    const entry = own(value, key)
+    if (entry !== undefined) normalized[key] = entry
   }
+  normalized.id = id
+  normalized.layer = layer
+  normalized.name = typeof name === "string" ? name : ""
+  normalized.description = typeof description === "string" ? description : ""
+  normalized.body = body
+  normalized.hash = hash
+  normalized.scope = scope
+  normalized.stage = stage as Stage
+  normalized.steps = steps
+  normalized.closing = closing
+  normalized.engage = engage
+  normalized.state = state
+  return normalized as unknown as RunFactory
 }
 
 function normalizeEvidence(value: unknown, fallbackMode: TriggerMode): Evidence {
@@ -456,18 +460,16 @@ export function createLedger(sessionID: string): SessionLedger {
 
 export function runFactory(factory: Factory): RunFactory {
   return {
-    id: factory.id,
-    layer: factory.layer,
-    name: factory.name,
-    description: factory.description,
-    body: factory.body,
-    hash: factory.hash,
-    scope: factory.scope,
-    stage: factory.stage,
+    ...factory,
+    source: { ...factory.source },
+    intent: factory.intent.map((rule) => ({ ...rule })),
     steps: factory.steps.map((step) => ({ ...step })),
     closing: factory.closing.map((step) => ({ ...step })),
     engage: factory.engage.map((predicate) => ({ ...predicate })),
     state: factory.state.map((predicate) => ({ ...predicate })),
+    requires: [...factory.requires],
+    budget: { ...factory.budget },
+    lint: factory.lint.map((finding) => ({ ...finding })),
   }
 }
 
