@@ -13,6 +13,18 @@ import type {
 } from "../types.js"
 import { STAGES } from "../types.js"
 import { contentHash } from "../hash.js"
+import { redact } from "../redact.js"
+
+/** Ledger notes are prose, not shell output; keep them readable while masking secrets. */
+const LEDGER_REDACT_MAX = 4_000
+
+function redactLedgerText(value: string): string {
+  return redact(value, { maxOutput: LEDGER_REDACT_MAX })
+}
+
+function redactEvidence<T extends Evidence>(evidence: T): T {
+  return { ...evidence, detail: redactLedgerText(evidence.detail) }
+}
 
 export function createLedger(sessionID: string): SessionLedger {
   return { sessionID, order: [], runs: {}, candidates: [], promptKeys: [] }
@@ -130,14 +142,16 @@ export interface ActivateResult {
 }
 
 export function activateRun(ledger: SessionLedger, input: ActivateInput): ActivateResult {
+  const evidence = redactEvidence(input.evidence)
+  const engagedBy = input.engagedBy === undefined ? undefined : redactLedgerText(input.engagedBy)
   const existing = ledger.runs[input.factory.id]
   if (existing && existing.state === "closed") {
     const candidate: Candidate = {
       id: input.factory.id,
       scope: input.factory.scope,
       mode: input.mode,
-      rule: input.evidence.rule,
-      evidence: input.evidence.detail,
+      rule: evidence.rule,
+      evidence: evidence.detail,
       at: input.at,
     }
     if (input.mode !== "explicit") {
@@ -155,8 +169,8 @@ export function activateRun(ledger: SessionLedger, input: ActivateInput): Activa
         id: input.factory.id,
         scope: input.factory.scope,
         mode: input.mode,
-        rule: input.evidence.rule,
-        evidence: `${input.evidence.detail}; scope already held by ${holder.factory.id}`,
+        rule: evidence.rule,
+        evidence: `${evidence.detail}; scope already held by ${holder.factory.id}`,
         at: input.at,
       }
       addCandidate(ledger, candidate)
@@ -170,13 +184,13 @@ export function activateRun(ledger: SessionLedger, input: ActivateInput): Activa
   const existingActive = ledger.runs[input.factory.id]
   if (existingActive && existingActive.state !== "closed") {
     existingActive.mode = input.mode
-    existingActive.evidence = input.evidence
+    existingActive.evidence = evidence
     existingActive.state = "active"
     existingActive.engaged ||= input.engaged
-    existingActive.engagedBy ??= input.engagedBy
+    existingActive.engagedBy ??= engagedBy
     if (input.mode === "explicit") {
       existingActive.engaged = true
-      existingActive.engagedBy = input.engagedBy ?? "explicit load"
+      existingActive.engagedBy = engagedBy ?? "explicit load"
       existingActive.fullUntil = existingActive.injections + 3
     }
     return { run: existingActive }
@@ -194,7 +208,7 @@ export function activateRun(ledger: SessionLedger, input: ActivateInput): Activa
   const run: Run = {
     factory: runFactory(input.factory),
     mode: input.mode,
-    evidence: input.evidence,
+    evidence,
     state: "pending",
     engaged: input.engaged,
     steps,
@@ -203,36 +217,38 @@ export function activateRun(ledger: SessionLedger, input: ActivateInput): Activa
     activatedAt: input.at,
     fullUntil: 3,
   }
-  if (input.engagedBy) run.engagedBy = input.engagedBy
+  if (engagedBy) run.engagedBy = engagedBy
   ledger.runs[run.factory.id] = run
   ledger.order.push(run.factory.id)
   return { run, superseded: holder }
 }
 
 export function addCandidate(ledger: SessionLedger, candidate: Candidate): void {
+  const clean: Candidate = { ...candidate, evidence: redactLedgerText(candidate.evidence) }
   const duplicate = ledger.candidates.some(
     (entry) =>
-      entry.id === candidate.id &&
-      entry.scope === candidate.scope &&
-      entry.rule === candidate.rule &&
-      entry.evidence === candidate.evidence,
+      entry.id === clean.id &&
+      entry.scope === clean.scope &&
+      entry.rule === clean.rule &&
+      entry.evidence === clean.evidence,
   )
   if (duplicate) return
-  ledger.candidates.push(candidate)
+  ledger.candidates.push(clean)
   if (ledger.candidates.length > 50) ledger.candidates.splice(0, ledger.candidates.length - 50)
 }
 
 export function rememberIntentSuppression(ledger: SessionLedger, suppression: IntentSuppression): void {
+  const clean: IntentSuppression = { ...suppression, detail: redactLedgerText(suppression.detail) }
   ledger.intentSuppressions ??= []
   const duplicate = ledger.intentSuppressions.some(
     (entry) =>
-      entry.factoryID === suppression.factoryID &&
-      entry.rule === suppression.rule &&
-      entry.reason === suppression.reason &&
-      entry.detail === suppression.detail,
+      entry.factoryID === clean.factoryID &&
+      entry.rule === clean.rule &&
+      entry.reason === clean.reason &&
+      entry.detail === clean.detail,
   )
   if (duplicate) return
-  ledger.intentSuppressions.push(suppression)
+  ledger.intentSuppressions.push(clean)
   if (ledger.intentSuppressions.length > 40) {
     ledger.intentSuppressions.splice(0, ledger.intentSuppressions.length - 40)
   }
@@ -240,7 +256,7 @@ export function rememberIntentSuppression(ledger: SessionLedger, suppression: In
 
 export function markEngaged(run: Run, by: string): void {
   run.engaged = true
-  run.engagedBy = by
+  run.engagedBy = redactLedgerText(by)
 }
 
 export function markInjected(run: Run): void {
@@ -297,21 +313,23 @@ export function recordStep(
 ): boolean {
   const state = run.steps[String(step)]
   if (!state) return false
+  const clean = note === undefined ? undefined : redactLedgerText(note)
   state.status = status
   state.at = at
-  state.evidence = note
+  state.evidence = clean
   state.evidenceKind = status === "blocked" ? undefined : "attested"
-  if (status === "blocked") state.reason = note
+  if (status === "blocked") state.reason = clean
   return true
 }
 
 export function skipStep(run: Run, step: number, reason: string, at: number): boolean {
   const state = run.steps[String(step)]
   if (!state) return false
+  const clean = redactLedgerText(reason)
   state.status = "skipped"
   state.evidenceKind = "skipped"
-  state.reason = reason
-  state.evidence = reason
+  state.reason = clean
+  state.evidence = clean
   state.at = at
   return true
 }
