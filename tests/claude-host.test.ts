@@ -227,6 +227,39 @@ describe("Claude host daemon", () => {
     await daemon.close()
     await expect(fs.access(discovery)).rejects.toThrow()
   })
+
+  it(
+    "resolves close with a stuck socket and removes discovery",
+    async () => {
+      const { daemon, root } = await daemonFor()
+      const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
+      let socket: net.Socket | undefined
+      cleanup.push(async () => {
+        socket?.destroy()
+      })
+      try {
+        socket = await new Promise<net.Socket>((resolve, reject) => {
+          const s = net.connect(daemon.port, "127.0.0.1", () => {
+            s.write(
+              "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer test-token\r\n" +
+                "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"partial\":",
+            )
+            resolve(s)
+          })
+          s.once("error", reject)
+        })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        const started = Date.now()
+        await daemon.close()
+        expect(Date.now() - started).toBeLessThan(4_000)
+        await expect(fs.access(discovery)).rejects.toThrow()
+      } finally {
+        socket?.destroy()
+      }
+    },
+    5_000,
+  )
 })
 
 describe("Claude host storage", () => {

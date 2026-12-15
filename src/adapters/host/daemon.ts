@@ -502,7 +502,12 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
     if (closed) return
     closed = true
     clearInterval(idleTimer)
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      // A keep-alive socket can delay close indefinitely.
+      const timer = setTimeout(resolve, 2_000)
+      timer.unref?.()
+    })
     try {
       const text = await fs.readFile(discoveryPath, "utf8")
       const existing = JSON.parse(text) as { token?: unknown }
