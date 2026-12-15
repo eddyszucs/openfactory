@@ -348,7 +348,7 @@ npm run check:factories   # lint and replay the shipped library
 npm run test:baseline     # live OF-31 A/B; set OPENFACTORIES_MODEL_PRIMARY/SECONDARY
 ```
 
-- `npm run typecheck`, `npm test` (108 tests), and `npm run build` pass.
+- `npm run typecheck`, `npm test` (all suites), and `npm run build` pass.
 - Live acceptance and baseline harnesses are in `tests/live/`. They require a running OpenCode desktop service, make
   real model calls, and are not part of `npm test`.
 - The core in `src/core` imports nothing from OpenCode. Adapters own every host call; core tests run without
