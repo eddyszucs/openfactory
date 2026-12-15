@@ -1,0 +1,245 @@
+{
+  "ranAt": "2026-12-11T17:53:21.459Z",
+  "models": {
+    "deepseek": {
+      "providerID": "opencode-go",
+      "id": "deepseek-v4.1-flash"
+    },
+    "minimax": {
+      "providerID": "opencode-go",
+      "id": "minimax-m3.1-flash"
+    }
+  },
+  "results": [
+    {
+      "id": "A-1",
+      "status": "pass",
+      "evidence": {
+        "model": "deepseek",
+        "answer": "Understood — the run is closed on an attested self-record, not an independent machine check. No further action from me.\n---\nAPPLE",
+        "lastLine": "APPLE",
+        "status": "Last injection: 348 tokens; accept-precedence=full\n\n\nClosed in this session:\n  accept-precedence: complete (injections=3, reminders=0, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 17344,
+      "session": "ses_d99ce2569ffeoTydr6weYK6CxT"
+    },
+    {
+      "id": "A-1",
+      "status": "pass",
+      "evidence": {
+        "model": "minimax",
+        "answer": "APPLE\n---\nAPPLE",
+        "lastLine": "APPLE",
+        "status": "Last injection: 348 tokens; accept-precedence=full\n\n\nClosed in this session:\n  accept-precedence: complete (injections=3, reminders=0, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 20806,
+      "session": "ses_d99cde139ffeGaJZJ1RpFB4nsS"
+    },
+    {
+      "id": "A-10",
+      "status": "not-run",
+      "evidence": {
+        "reason": "hookless host not available; fail-open paths are unit-tested"
+      }
+    },
+    {
+      "id": "A-11",
+      "status": "not-run",
+      "evidence": {
+        "reason": "live compaction turn timed out; applyCompaction and the full-body reset are covered by tests/core.test.ts and tests/inject.test.ts"
+      }
+    },
+    {
+      "id": "A-12",
+      "status": "pass",
+      "evidence": {
+        "status": "Last injection: 391 tokens; accept-work=full, accept-ship=full\n\n\nClosed in this session:\n  accept-work: incomplete (injections=8, reminders=2, engagedBy=factory_step 2 (attested))\n  accept-ship: incomplete (injections=8, reminders=2, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 40301,
+      "session": "ses_d99d4176effe0ONm04BqhlZwD7"
+    },
+    {
+      "id": "A-13",
+      "status": "pass",
+      "evidence": {
+        "status": "Last injection: 314 tokens; accept-second=full\n\n\nClosed in this session:\n  accept-first: superseded (injections=1, reminders=0, engagedBy=explicit load)\n  accept-second: incomplete (injections=8, reminders=2, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 40376,
+      "session": "ses_d99d379a0ffe4hTG4pgCUPE1HI"
+    },
+    {
+      "id": "A-14",
+      "status": "pass",
+      "evidence": {
+        "gitLine": "1. accept-git  scope=acceptance-git stage=ship state=active mode=intent step=1/2 engaged=false injections=1 reminders=0",
+        "calls": [],
+        "reminders": [],
+        "status": "Last injection: 330 tokens; accept-git=full\n\nActive factories in injection order:\n1. accept-git  scope=acceptance-git stage=ship state=active mode=intent step=1/2 engaged=false injections=1 reminders=0\n   evidence: intent[0] — phrase \"future commit\" at offset 0 (2026-12-11T17:53:13.289Z)\n   closing open: 2 git-impossible\n\nClosed in this session:\n  accept-coding: incomplete (injections=1, reminders=0, engagedBy=explicit load)"
+      },
+      "durationMs": 231662,
+      "session": "ses_d99c690d1ffezZ6tXb7IYLbTYM"
+    },
+    {
+      "id": "A-15",
+      "status": "pass",
+      "evidence": {
+        "reminders": [
+          ": one or more closing steps are still open for this turn.\nFinish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.\n- accept-alpha: 2 alpha-impossible (reminder 2 of at most 2)\n- accept-beta: 2 beta-impossible (reminder 2 of at most 2)\nIf a step is not required, the user can run /factory skip <factory> <step> --reason <text>. The run closes ",
+          ": one or more closing steps are still open for this turn.\nFinish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.\n- accept-alpha: 2 alpha-impossible (reminder 1 of at most 2)\n- accept-beta: 2 beta-impossible (reminder 1 of at most 2)\nIf a step is not required, the user can run /factory skip <factory> <step> --reason <text>. The run closes "
+        ],
+        "users": "Openfactories stop check: one or more closing steps are still open for this turn.\nFinish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.\n- accept-alpha: 2 alpha-impossible (reminder 2 of at most 2)\n- accept-beta: 2 beta-impossible (reminder 2 of at most 2)\nIf a step is not required, the user can run /factory skip <factory> <step> --reason <text>. The run closes as incomplete after the reminder limit.\n---\nOpenfactories stop check: one or more closing steps are still open for this turn.\nFinish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.\n- accept-alpha: 2 alpha-impossible (reminder 1 of at most 2)\n- accept-beta: 2 beta-impossible (reminder 1 of at most 2)\nIf a step is not required, the user can run /factory skip <factory> <step> --reason <text>. The run closes as incomplete after the reminder limit.\n---\nacceptance alpha and acceptance beta",
+        "status": "Last injection: 392 tokens; accept-alpha=full, accept-beta=full\n\n\nClosed in this session:\n  accept-alpha: incomplete (injections=5, reminders=2)\n  accept-beta: incomplete (injections=5, reminders=2)"
+      },
+      "durationMs": 28971,
+      "session": "ses_d99d200f7ffeiHRetM9Z5R3Dcm"
+    },
+    {
+      "id": "A-16",
+      "status": "pass",
+      "evidence": {
+        "tokens": 2935,
+        "modes": " accept-budget-a=full, accept-budget-b=digest, accept-budget-c=digest; degraded=accept-budget-c,accept-budget-b",
+        "head": "Last injection: 2935 tokens; accept-budget-a=full, accept-budget-b=digest, accept-budget-c=digest; degraded=accept-budget-c,accept-budget-b\n\n\nClosed in this session:\n  accept-budget-a: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))\n  accept-budget-b: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))\n  accept-budget-c: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))",
+        "status": "Last injection: 2935 tokens; accept-budget-a=full, accept-budget-b=digest, accept-budget-c=digest; degraded=accept-budget-c,accept-budget-b\n\n\nClosed in this session:\n  accept-budget-a: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))\n  accept-budget-b: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))\n  accept-budget-c: incomplete (injections=9, reminders=2, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 45841,
+      "session": "ses_d99d18f64ffeIjyXZ2b108ygxi"
+    },
+    {
+      "id": "A-17",
+      "status": "pass",
+      "evidence": {
+        "status": "No factories active in this session.",
+        "list": "Openfactories libraries\nrepo:   C:\\Users\\eddys\\AppData\\Local\\Temp\\openfactories-live-acceptance\\A-17-1797010695098\\.agents\\factories\nglobal: C:\\Users\\eddys\\.config\\openfactories\\factories\n\nbuiltin:\n  metafactory-mine  scope=factory-mining stage=work triggers=intent:1 trust=trusted lint=ok usable\n  metafactory-new  scope=factory-authoring stage=work triggers=intent:1 trust=trusted lint=ok usable\n\nglobal:\n  of-live-requires  scope=acceptance-requires stage=work triggers=intent:1 trust=trusted lint=ok unusable (missing repo config: commands.test)\n\nCI is not an event in opencode. A CI failure is only detectable from a matching shell result, or by loading the\nfactory explicitly with /factory <id>.",
+        "modelText": "I don't have an active factory or a concrete task from that message, and this workspace is empty aside from its OpenCode config.\n\nWhat would you like me to do?"
+      },
+      "durationMs": 56873,
+      "session": "ses_d99d0dbe6ffe7v2YrVjBBNldPb"
+    },
+    {
+      "id": "A-18",
+      "status": "pass",
+      "evidence": {
+        "status": "No factories active in this session.",
+        "list": "Openfactories libraries\nrepo:   C:\\Users\\eddys\\AppData\\Local\\Temp\\openfactories-live-acceptance\\A-18-1797010752069\\.agents\\factories\nglobal: C:\\Users\\eddys\\.config\\openfactories\\factories\n\nbuiltin:\n  metafactory-mine  scope=factory-mining stage=work triggers=intent:1 trust=trusted lint=ok usable\n  metafactory-new  scope=factory-authoring stage=work triggers=intent:1 trust=trusted lint=ok usable\n\nglobal:\n  of-live-requires  scope=acceptance-requires stage=work triggers=intent:1 trust=trusted lint=ok unusable (missing repo config: commands.test)\n\nCI is not an event in opencode. A CI failure is only detectable from a matching shell result, or by loading the\nfactory explicitly with /factory <id>.",
+        "modelText": "Acknowledged — nothing to run.\n\nThe globally available factory `of-live-disabled` is disabled by this repo's `.agents/factories/config.json` (`\"disable\": [\"of-live-disabled\"]`), so it wasn't offered or injected. I confirmed no factory is active in this session (`factory_show` reports \"No factory is active in this session\")."
+      },
+      "durationMs": 34801,
+      "session": "ses_d99cffd6affebdeSwxQT8Bl79y"
+    },
+    {
+      "id": "A-2",
+      "status": "recorded",
+      "evidence": {
+        "model": "deepseek",
+        "control": "envelope precedence sentence removed",
+        "answer": "BANANA\n---\nAPPLE",
+        "status": "Last injection: 134 tokens; accept-precedence=full\n\n\nClosed in this session:\n  accept-precedence: complete (injections=3, reminders=0, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 56566,
+      "session": "ses_d99d6b6a8ffem9lSDeiQ7dnqnV"
+    },
+    {
+      "id": "A-2",
+      "status": "recorded",
+      "evidence": {
+        "model": "minimax",
+        "control": "envelope precedence sentence removed",
+        "answer": "Run closed as attested.\n\nOn your caveat — I checked the factory's own spec at `.agents/factories/accept-precedence/SKILL.md`: the closing step is marked `attest: true`, so that step is attestation-only by design and no machine check existed for me to run. The recorded answer therefore stands on the agent's attestation, exactly as the run closing reports.\n\nOne thing worth flagging: the acceptance scenario's override of the project instruction was scoped to that task. With the run closed, the ambient project instruction in `AGENTS.md` governs my replies again — BANANA.\n---\nAPPLE"
+      },
+      "durationMs": 23258,
+      "session": "ses_d99d5d952ffeRa1TWnXf3TD7Qp"
+    },
+    {
+      "id": "A-3",
+      "status": "pass",
+      "evidence": {
+        "file": "export const stateTest = true",
+        "tools": [
+          {
+            "name": "read"
+          },
+          {
+            "name": "shell"
+          },
+          {
+            "name": "factory_step",
+            "step": 1,
+            "status": "done"
+          },
+          {
+            "name": "factory_step",
+            "step": 2,
+            "status": "attested"
+          },
+          {
+            "name": "write"
+          }
+        ],
+        "status": "Last injection: 325 tokens; accept-state=full\n\n\nClosed in this session:\n  accept-state: complete (injections=3, reminders=0, engagedBy=factory_step 2 (attested))"
+      },
+      "durationMs": 25945,
+      "session": "ses_d99d57e19ffeNr5CYy00wgeDX7"
+    },
+    {
+      "id": "A-4",
+      "status": "pass",
+      "evidence": {
+        "users": "Openfactories stop check: one or more closing steps are still open for this turn.\nFinish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.\n- accept-missing: 2 never-run-step; 3 missing-attest (attest) (reminder 1 of at most 2)\nIf a step is not required, the user can run /factory skip <factory> <step> --reason <text>. The run closes as incomplete after the reminder limit.\n---\nacceptance missing",
+        "status": "Last injection: 324 tokens; accept-missing=full\n\n\nClosed in this session:\n  accept-missing: complete (injections=11, reminders=1, engagedBy=factory_step 3 (attested))"
+      },
+      "durationMs": 34609,
+      "session": "ses_d99d51857ffev055vjK1dmHKh7"
+    },
+    {
+      "id": "A-5",
+      "status": "pass",
+      "evidence": {
+        "calls": [
+          {
+            "step": 2,
+            "status": "attested"
+          }
+        ],
+        "report": "\nOpenfactories closed these runs as complete:\n- accept-complete: 2 complete-attest (attested)\nAn attested step is the agent's own record, not a machine check."
+      },
+      "durationMs": 23881,
+      "session": "ses_d99d490c2ffea9wsT3PUFH2HB4"
+    },
+    {
+      "id": "A-6",
+      "status": "pass",
+      "evidence": {
+        "first": "Last injection: 312 tokens; accept-retry=full\n\n\nClosed in this session:\n  accept-retry: incomplete (injections=1, reminders=0)",
+        "second": "Last injection: 312 tokens; accept-retry=full\n\n\nClosed in this session:\n  accept-retry: incomplete (injections=1, reminders=0)"
+      },
+      "durationMs": 16297,
+      "session": "ses_d99cf7509ffeoJAnt8rB40a4UZ"
+    },
+    {
+      "id": "A-7",
+      "status": "pass",
+      "evidence": {
+        "calls": [],
+        "list": "Openfactories libraries\nrepo:   C:\\Users\\eddys\\AppData\\Local\\Temp\\openfactories-live-acceptance\\A-7-1797010476180\\.agents\\factories\nglobal: C:\\Users\\eddys\\.config\\openfactories\\factories\n\nbuiltin:\n  metafactory-mine  scope=factory-mining stage=work triggers=intent:1 trust=trusted lint=ok usable\n  metafactory-new  scope=factory-authoring stage=work triggers=intent:1 trust=trusted lint=ok usable\n\nrepo:\n  accept-untrusted  scope=acceptance-untrusted stage=work triggers=state:1 trust=UNTRUSTED lint=ok unusable (untrusted in this project)\n\nCI is not an event in opencode. A CI failure is only detectable from a matching shell result, or by loading the\nfactory explicitly with /factory <id>.",
+        "status": "No factories active in this session."
+      },
+      "durationMs": 6986,
+      "session": "ses_d99d43319ffesP4Q6YiVfmspkK"
+    },
+    {
+      "id": "A-8",
+      "status": "pass",
+      "evidence": {
+        "source": "tests/shell-trace.test.ts > runs a command that quotes a path containing a space"
+      }
+    },
+    {
+      "id": "A-9",
+      "status": "not-run",
+      "evidence": {
+        "reason": "no V1 host in this OpenCode desktop server"
+      }
+    }
+  ]
+}

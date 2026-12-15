@@ -339,6 +339,12 @@ in a pull request.
 - **Unknown frontmatter keys.** Openfactories keeps its fields under `metadata` and ignores unknown keys, but whether
   every harness tolerates them is unverified.
 
+## Documentation
+
+The public contract and design documents live in [`documents/`](./documents/README.md):
+[`specsheet.md`](./documents/specsheet.md), [`architecture.md`](./documents/architecture.md),
+[`acceptance.md`](./documents/acceptance.md), the adapter plans and the OF-31 baseline.
+
 ## Development and verification
 
 ```bash
