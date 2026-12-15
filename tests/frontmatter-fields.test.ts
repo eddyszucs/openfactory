@@ -35,7 +35,8 @@ describe("frontmatter field extensibility", () => {
     const findings = factory.lint.filter((finding) => finding.rule === "metadata-unknown")
     expect(
       findings.some(
-        (finding) => finding.level === "warning" && finding.message.includes("openfactories/triggerz"),
+        (finding) =>
+          finding.level === "warning" && finding.message.includes("openfactories/triggerz"),
       ),
     ).toBe(true)
   })
@@ -72,7 +73,7 @@ describe("frontmatter field extensibility", () => {
     const factory = parse(ALL_KEYS_FACTORY())
     const snapshot = runFactory(factory) as unknown as Record<string, unknown>
     for (const key of Object.keys(factory)) {
-      expect(Object.prototype.hasOwnProperty.call(snapshot, key), key).toBe(true)
+      expect(Object.hasOwn(snapshot, key), key).toBe(true)
     }
 
     const copied = runFactory(factory)
@@ -128,7 +129,7 @@ describe("frontmatter field extensibility", () => {
     const restored = migrated?.runs.coding?.factory as unknown as Record<string, unknown>
     expect(restored).toBeDefined()
     for (const key of Object.keys(snapshot)) {
-      expect(Object.prototype.hasOwnProperty.call(restored, key), key).toBe(true)
+      expect(Object.hasOwn(restored, key), key).toBe(true)
     }
     expect(restored.fileText).toBe(factory.fileText)
     expect(restored.budget).toEqual(factory.budget)

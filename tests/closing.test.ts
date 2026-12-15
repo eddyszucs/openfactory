@@ -32,7 +32,9 @@ const DEFAULT_CLOSING: ClosingStep[] = [
   { step: 4, id: "diff-shown", text: "Show diff", attest: true },
 ]
 
-function makeFactory(options: { id?: string; closing?: ClosingStep[]; scope?: string } = {}): Factory {
+function makeFactory(
+  options: { id?: string; closing?: ClosingStep[]; scope?: string } = {},
+): Factory {
   const id = options.id ?? "coding"
   return {
     id,
@@ -43,6 +45,7 @@ function makeFactory(options: { id?: string; closing?: ClosingStep[]; scope?: st
     body: "body",
     fileText: "---\n---\n",
     hash: "hash",
+    fullHash: "a".repeat(64),
     autoinvoke: false,
     scope: options.scope ?? `scope-${id}`,
     stage: "work",
@@ -63,7 +66,11 @@ function makeFactory(options: { id?: string; closing?: ClosingStep[]; scope?: st
   }
 }
 
-function makeRun(ledger: SessionLedger, factory: Factory, options: { engaged?: boolean; at?: number } = {}): Run {
+function makeRun(
+  ledger: SessionLedger,
+  factory: Factory,
+  options: { engaged?: boolean; at?: number } = {},
+): Run {
   const at = options.at ?? 1000
   const result = activateRun(ledger, {
     factory,
@@ -265,7 +272,9 @@ describe("closing reports", () => {
 
     const text = reminderText([evaluation], 2)
     expect(text).toContain("Openfactories stop check")
-    expect(text).toContain("- coding: 3 tests-green; 4 diff-shown (attest) (reminder 1 of at most 2)")
+    expect(text).toContain(
+      "- coding: 3 tests-green; 4 diff-shown (attest) (reminder 1 of at most 2)",
+    )
     expect(text).toContain("/factory skip <factory> <step> --reason <text>")
   })
 

@@ -1,7 +1,7 @@
-import type { Observed, Predicate, Run, SessionLedger, VcsState } from "../types.js"
+import { closeRun, closingStepSatisfied, isClosingStep, missingClosing } from "../ledger/ledger.js"
 import type { PredicateContext } from "../triggers/state.js"
 import { evaluatePredicate } from "../triggers/state.js"
-import { closeRun, closingStepSatisfied, isClosingStep, missingClosing } from "../ledger/ledger.js"
+import type { Observed, Predicate, Run, SessionLedger, VcsState } from "../types.js"
 
 export interface TimedObserved {
   at: number
@@ -35,7 +35,12 @@ function checkVerify(
   context: PredicateContext,
 ): { detail: string } | null {
   for (const entry of events) {
-    if (entry.event.kind === "prompt" || entry.event.kind === "turn" || entry.event.kind === "factory") continue
+    if (
+      entry.event.kind === "prompt" ||
+      entry.event.kind === "turn" ||
+      entry.event.kind === "factory"
+    )
+      continue
     const match = evaluatePredicate(predicate, entry.event, context)
     if (match) return { detail: match.detail }
   }
@@ -81,7 +86,10 @@ export function evaluateRun(
   return { run, missing }
 }
 
-export function reminderText(evaluations: readonly ClosingEvaluation[], maxReminders: number): string {
+export function reminderText(
+  evaluations: readonly ClosingEvaluation[],
+  maxReminders: number,
+): string {
   const lines = [
     "Openfactories stop check: one or more closing steps are still open for this turn.",
     "Finish them, or record them with the factory_step tool. A step with no machine check must be recorded as attested.",
@@ -151,7 +159,9 @@ export function stopCheck(
 }
 
 export function reportIncomplete(runs: readonly Run[]): string {
-  const lines = ["Openfactories closed these runs as incomplete; the closing steps were not satisfied:"]
+  const lines = [
+    "Openfactories closed these runs as incomplete; the closing steps were not satisfied:",
+  ]
   for (const run of runs) {
     const open = missingClosing(run).map((step) => `${step.step} ${step.id}`)
     lines.push(`- ${run.factory.id}: ${open.join(", ") || "no closing step recorded"}`)

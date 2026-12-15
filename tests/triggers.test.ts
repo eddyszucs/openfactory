@@ -23,7 +23,10 @@ describe("intent matcher", () => {
   })
 
   it("suppresses a match with exclude", () => {
-    const match = matchIntent([{ phrases: ["commit"], exclude: ["commit message only"] }], "commit message only")
+    const match = matchIntent(
+      [{ phrases: ["commit"], exclude: ["commit message only"] }],
+      "commit message only",
+    )
     expect(match).toBeNull()
   })
 
@@ -148,19 +151,28 @@ describe("state predicates", () => {
   it("defaults edit paths to the repo's source block", () => {
     const predicate: Predicate = { on: "tool", tools: ["edit"] }
     expect(evaluatePredicate(predicate, edit, context)).not.toBeNull()
-    expect(
-      evaluatePredicate(predicate, { ...edit, paths: ["docs/readme.md"] }, context),
-    ).toBeNull()
+    expect(evaluatePredicate(predicate, { ...edit, paths: ["docs/readme.md"] }, context)).toBeNull()
   })
 
   it("matches a shell command", () => {
     const predicate: Predicate = { on: "shell", command: "(?i)^git (add|commit|push)" }
-    const observed: Observed = { kind: "shell", sessionID: "s", callID: "c2", command: "git commit -m x", cwd: "/repo" }
+    const observed: Observed = {
+      kind: "shell",
+      sessionID: "s",
+      callID: "c2",
+      command: "git commit -m x",
+      cwd: "/repo",
+    }
     expect(evaluatePredicate(predicate, observed, context)).not.toBeNull()
   })
 
   it("matches a shell result on command, exit and output", () => {
-    const predicate: Predicate = { on: "shell.result", command: "(?i)npm test", exit: 0, output: "(?i)passed" }
+    const predicate: Predicate = {
+      on: "shell.result",
+      command: "(?i)npm test",
+      exit: 0,
+      output: "(?i)passed",
+    }
     const observed: Observed = {
       kind: "result",
       sessionID: "s",
@@ -194,9 +206,17 @@ describe("state predicates", () => {
   })
 
   it("composes a require condition", () => {
-    const predicate: Predicate = { on: "tool", tools: ["edit"], require: [{ vcs: { dirty: true } }] }
-    expect(evaluatePredicate(predicate, edit, { ...context, vcs: { dirty: true, branch: "main" } })).not.toBeNull()
-    expect(evaluatePredicate(predicate, edit, { ...context, vcs: { dirty: false, branch: "main" } })).toBeNull()
+    const predicate: Predicate = {
+      on: "tool",
+      tools: ["edit"],
+      require: [{ vcs: { dirty: true } }],
+    }
+    expect(
+      evaluatePredicate(predicate, edit, { ...context, vcs: { dirty: true, branch: "main" } }),
+    ).not.toBeNull()
+    expect(
+      evaluatePredicate(predicate, edit, { ...context, vcs: { dirty: false, branch: "main" } }),
+    ).toBeNull()
   })
 
   it("matches VCS state", () => {
@@ -220,7 +240,9 @@ describe("state predicates", () => {
     // Normal input still matches.
     expect(evaluatePredicate(predicate, result("NEEDLE"), context)).not.toBeNull()
     // A match ending exactly at the cap is still visible.
-    expect(evaluatePredicate(predicate, result(`${"x".repeat(cap - 6)}NEEDLE`), context)).not.toBeNull()
+    expect(
+      evaluatePredicate(predicate, result(`${"x".repeat(cap - 6)}NEEDLE`), context),
+    ).not.toBeNull()
     // A match that only exists past the cap is ignored.
     expect(evaluatePredicate(predicate, result(`${"x".repeat(cap)}NEEDLE`), context)).toBeNull()
   })

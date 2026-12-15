@@ -25,7 +25,12 @@ function asPositiveFiniteNumber(value: unknown): number | undefined {
 }
 
 function ignoreMissing(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && ["ENOENT", "ENOTDIR"].includes(String(error.code)))
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR"].includes(String(error.code)),
+  )
 }
 
 function sanitizeRuntime(value: unknown): RuntimeConfig | undefined {

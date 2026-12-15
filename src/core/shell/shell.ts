@@ -125,7 +125,10 @@ function killProcessTree(child: ReturnType<typeof spawn>, platform: NodeJS.Platf
  * untrusted input (including factory content). Use `runCommandArgs` to pass
  * dynamic arguments as literal argv entries without a shell.
  */
-export function runCommand(command: string, options: RunCommandOptions = {}): Promise<CommandResult> {
+export function runCommand(
+  command: string,
+  options: RunCommandOptions = {},
+): Promise<CommandResult> {
   const platform = options.platform ?? process.platform
   const line = buildCommandLine(command, platform, options.env ?? process.env)
   return runSpawn(line.file, line.args, options, platform, line.windowsVerbatimArguments)

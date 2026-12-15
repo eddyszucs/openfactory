@@ -20,7 +20,10 @@ vi.mock("../src/adapters/codex/daemon.js", () => ({
 
 vi.mock("../src/adapters/codex/discovery.js", () => ({
   acquireDaemonLock: tag(async () => undefined, "acquireDaemonLock"),
-  ensureDaemon: tag(async () => ({ discovery: { port: 1234, token: "test-token" } }), "ensureDaemon"),
+  ensureDaemon: tag(
+    async () => ({ discovery: { port: 1234, token: "test-token" } }),
+    "ensureDaemon",
+  ),
   releaseDaemonLock: tag(async () => undefined, "releaseDaemonLock"),
   resolveDataDirectory: tag(() => "test-data", "resolveDataDirectory"),
 }))
@@ -32,7 +35,11 @@ vi.mock("../src/adapters/codex/mcp.js", () => ({
   }, "runMcpServer"),
 }))
 
-async function waitFor(check: () => boolean, timeoutMs = 5_000, label = "condition"): Promise<void> {
+async function waitFor(
+  check: () => boolean,
+  timeoutMs = 5_000,
+  label = "condition",
+): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (!check()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`)
@@ -43,8 +50,12 @@ async function waitFor(check: () => boolean, timeoutMs = 5_000, label = "conditi
 describe("openfactories-mcp entrypoint", () => {
   it("attaches to an existing daemon and runs the MCP server with mocked transports", async () => {
     // Guard that all side-effecting dependencies are actually mocked before importing the bin.
-    expect((daemon.scrubEnvironment as unknown as { __mockName?: string }).__mockName).toBe("scrubEnvironment")
-    expect((discovery.ensureDaemon as unknown as { __mockName?: string }).__mockName).toBe("ensureDaemon")
+    expect((daemon.scrubEnvironment as unknown as { __mockName?: string }).__mockName).toBe(
+      "scrubEnvironment",
+    )
+    expect((discovery.ensureDaemon as unknown as { __mockName?: string }).__mockName).toBe(
+      "ensureDaemon",
+    )
     expect((mcp.runMcpServer as unknown as { __mockName?: string }).__mockName).toBe("runMcpServer")
 
     const originalArgv = process.argv

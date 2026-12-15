@@ -159,7 +159,9 @@ describe("V1 adapter against a fake context", () => {
       expect(system[0]).toContain('<factory id="coding"')
       expect(prompts.length).toBe(0)
 
-      await hooks.event?.({ event: { type: "session.idle", properties: { sessionID: "s1" } } as never })
+      await hooks.event?.({
+        event: { type: "session.idle", properties: { sessionID: "s1" } } as never,
+      })
       expect(prompts.length).toBe(1)
     } finally {
       await fs.rm(base, { recursive: true, force: true })

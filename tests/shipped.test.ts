@@ -19,7 +19,10 @@ describe("shipped factories", () => {
         source: { path: file, directory: path.dirname(file) },
         fileText: text,
       })
-      expect(factory.lint.filter((finding) => finding.level === "error"), entry.name).toEqual([])
+      expect(
+        factory.lint.filter((finding) => finding.level === "error"),
+        entry.name,
+      ).toEqual([])
       expect(factory.valid, entry.name).toBe(true)
       expect(factory.closing.length, entry.name).toBeGreaterThan(0)
     }
@@ -39,7 +42,8 @@ describe("shipped factories", () => {
           .filter((testEntry) => testEntry.isFile() && testEntry.name.endsWith(".jsonl"))
           .map((testEntry) => testEntry.name)
       } catch (error) {
-        if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error
+        if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))
+          throw error
       }
       expect(fixtures.length, `${entry.name} has a tests/*.jsonl fixture`).toBeGreaterThan(0)
     }

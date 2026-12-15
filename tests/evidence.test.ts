@@ -28,7 +28,7 @@ describe("evidence store", () => {
       })
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(0)
-      expect(core.getLedger("s1")?.runs.coding.outcome).toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding?.outcome).toBe("complete")
     } finally {
       await cleanup({ root })
     }
@@ -58,7 +58,8 @@ describe("evidence store", () => {
       await core.turnEnd("s1")
       expect(host.prompts).toHaveLength(1)
       expect(host.prompts[0]?.text).toContain("secret-check")
-      expect(core.getLedger("s1")?.runs.coding.outcome).not.toBe("complete")
+      expect(core.getLedger("s1")?.runs.coding).toBeDefined()
+      expect(core.getLedger("s1")?.runs.coding?.outcome).not.toBe("complete")
     } finally {
       await cleanup({ root })
     }

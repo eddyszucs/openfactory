@@ -1,7 +1,11 @@
 import os from "node:os"
 import { fileURLToPath } from "node:url"
 import { Plugin, Skill } from "@opencode/plugin"
-import { Openfactories, type FactoryShowInput, type FactoryStepInput } from "../core/openfactories.js"
+import {
+  type FactoryShowInput,
+  type FactoryStepInput,
+  Openfactories,
+} from "../core/openfactories.js"
 import type { CoreHost } from "../core/types.js"
 
 type PluginContext = Plugin.Context
@@ -37,7 +41,10 @@ function forgetShellCalls(calls: Map<string, TrackedShellCall>, sessionID: strin
 const FACTORY_STEP_SCHEMA = {
   type: "object",
   properties: {
-    factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+    factory: {
+      type: "string",
+      description: "Factory id. Required when more than one factory is active.",
+    },
     step: { type: "number", description: "Step number from the playbook." },
     status: { type: "string", enum: ["done", "attested", "blocked"] },
     note: { type: "string", description: "Evidence, or the reason for a blocked step." },
@@ -49,7 +56,10 @@ const FACTORY_STEP_SCHEMA = {
 const FACTORY_SHOW_SCHEMA = {
   type: "object",
   properties: {
-    factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+    factory: {
+      type: "string",
+      description: "Factory id. Required when more than one factory is active.",
+    },
   },
   additionalProperties: false,
 } as const
@@ -57,7 +67,10 @@ const FACTORY_SHOW_SCHEMA = {
 const FACTORY_BRIEF_SCHEMA = {
   type: "object",
   properties: {
-    factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+    factory: {
+      type: "string",
+      description: "Factory id. Required when more than one factory is active.",
+    },
   },
   additionalProperties: false,
 } as const
@@ -120,7 +133,9 @@ function resultText(result: unknown): string {
   if (Array.isArray(record.content)) {
     return record.content
       .map((part) =>
-        part && typeof part === "object" && "text" in part ? String((part as { text: unknown }).text) : "",
+        part && typeof part === "object" && "text" in part
+          ? String((part as { text: unknown }).text)
+          : "",
       )
       .join("\n")
   }
@@ -162,7 +177,10 @@ export function createV2Plugin() {
         process.env.OPENFACTORIES_DEBUG === "1"
       const shellCalls = new Map<string, TrackedShellCall>()
       const nestedShells = new Map<string, { command: string; cwd: string }[]>()
-      const pendingForms = new Map<string, { sessionID: string; prompt: string; timer?: ReturnType<typeof setTimeout> }>()
+      const pendingForms = new Map<
+        string,
+        { sessionID: string; prompt: string; timer?: ReturnType<typeof setTimeout> }
+      >()
 
       const host: CoreHost = {
         project: {
@@ -194,8 +212,12 @@ export function createV2Plugin() {
             const info = await ctx.vcs.get()
             const status = await ctx.vcs.status()
             const infoData = (info as { data?: { branch?: { current?: string } } })?.data ?? info
-            const statusData = Array.isArray(status) ? status : (status as { data?: unknown[] })?.data
-            const branch = String((infoData as { branch?: { current?: string } })?.branch?.current ?? "")
+            const statusData = Array.isArray(status)
+              ? status
+              : (status as { data?: unknown[] })?.data
+            const branch = String(
+              (infoData as { branch?: { current?: string } })?.branch?.current ?? "",
+            )
             return { dirty: Array.isArray(statusData) && statusData.length > 0, branch }
           } catch (error) {
             log("debug", "vcs status unavailable", { error: String(error) })
@@ -247,7 +269,12 @@ export function createV2Plugin() {
           })
         },
         info: async (sessionID, text) => {
-          await ctx.session.synthetic({ sessionID, text, description: "Openfactories", resume: false })
+          await ctx.session.synthetic({
+            sessionID,
+            text,
+            description: "Openfactories",
+            resume: false,
+          })
         },
         registryChanged: async () => {
           try {
@@ -272,11 +299,19 @@ export function createV2Plugin() {
           debug,
           knownSkillIDs: skills.map((skill) => skill.id),
           maxBlockTokens:
-            typeof pluginOptions.maxBlockTokens === "number" ? pluginOptions.maxBlockTokens : undefined,
-          maxReminders: typeof pluginOptions.maxReminders === "number" ? pluginOptions.maxReminders : undefined,
-          maxTraceEvents: typeof pluginOptions.maxTraceEvents === "number" ? pluginOptions.maxTraceEvents : undefined,
+            typeof pluginOptions.maxBlockTokens === "number"
+              ? pluginOptions.maxBlockTokens
+              : undefined,
+          maxReminders:
+            typeof pluginOptions.maxReminders === "number" ? pluginOptions.maxReminders : undefined,
+          maxTraceEvents:
+            typeof pluginOptions.maxTraceEvents === "number"
+              ? pluginOptions.maxTraceEvents
+              : undefined,
           samplePrompts: Array.isArray(pluginOptions.samplePrompts)
-            ? pluginOptions.samplePrompts.filter((value): value is string => typeof value === "string")
+            ? pluginOptions.samplePrompts.filter(
+                (value): value is string => typeof value === "string",
+              )
             : undefined,
         })
         await core.initialize()
@@ -285,7 +320,10 @@ export function createV2Plugin() {
           for (const factory of core.factories()) {
             if (!factory.trusted || !factory.valid) continue
             if (editor.get(factory.id)) {
-              host.log("warn", `skill id collision: ${factory.id}; factory stays loadable by /factory only`)
+              host.log(
+                "warn",
+                `skill id collision: ${factory.id}; factory stays loadable by /factory only`,
+              )
               continue
             }
             editor.add({
@@ -338,7 +376,9 @@ export function createV2Plugin() {
                     pendingForms.set(form.id, { sessionID, prompt: result.prompt ?? "", timer })
                     return
                   } catch (error) {
-                    log("debug", "form API unavailable; using conversation", { error: String(error) })
+                    log("debug", "form API unavailable; using conversation", {
+                      error: String(error),
+                    })
                   }
                 }
                 if (result.prompt) {
@@ -352,7 +392,11 @@ export function createV2Plugin() {
               } catch (error) {
                 log("error", "factory command failed", { error: String(error) })
                 await ctx.session
-                  .synthetic({ sessionID, text: `Openfactories command failed: ${String(error)}`, description: "Openfactories" })
+                  .synthetic({
+                    sessionID,
+                    text: `Openfactories command failed: ${String(error)}`,
+                    description: "Openfactories",
+                  })
                   .catch(() => undefined)
               }
             },
@@ -377,23 +421,36 @@ export function createV2Plugin() {
                   },
                   context.sessionID,
                 )
-                return { content: result.content, metadata: result.isError ? { isError: true } : undefined }
+                return {
+                  content: result.content,
+                  metadata: result.isError ? { isError: true } : undefined,
+                }
               } catch (error) {
-                return { content: `factory_step failed: ${String(error)}`, metadata: { isError: true } }
+                return {
+                  content: `factory_step failed: ${String(error)}`,
+                  metadata: { isError: true },
+                }
               }
             },
           })
           editor.add({
             name: "factory_show",
-            description: "Return the full playbook of an active factory and force a full injection on the next model call.",
+            description:
+              "Return the full playbook of an active factory and force a full injection on the next model call.",
             input: FACTORY_SHOW_SCHEMA,
             execute: async (input, context) => {
               try {
                 const value = input as FactoryShowInput
                 const result = await core.factoryShow({ factory: value.factory }, context.sessionID)
-                return { content: result.content, metadata: result.isError ? { isError: true } : undefined }
+                return {
+                  content: result.content,
+                  metadata: result.isError ? { isError: true } : undefined,
+                }
               } catch (error) {
-                return { content: `factory_show failed: ${String(error)}`, metadata: { isError: true } }
+                return {
+                  content: `factory_show failed: ${String(error)}`,
+                  metadata: { isError: true },
+                }
               }
             },
           })
@@ -405,10 +462,19 @@ export function createV2Plugin() {
             execute: async (input, context) => {
               try {
                 const value = input as FactoryShowInput
-                const result = await core.factoryBrief({ factory: value.factory }, context.sessionID)
-                return { content: result.content, metadata: result.isError ? { isError: true } : undefined }
+                const result = await core.factoryBrief(
+                  { factory: value.factory },
+                  context.sessionID,
+                )
+                return {
+                  content: result.content,
+                  metadata: result.isError ? { isError: true } : undefined,
+                }
               } catch (error) {
-                return { content: `factory_brief failed: ${String(error)}`, metadata: { isError: true } }
+                return {
+                  content: `factory_brief failed: ${String(error)}`,
+                  metadata: { isError: true },
+                }
               }
             },
           })
@@ -458,10 +524,19 @@ export function createV2Plugin() {
             const command = typeof input?.command === "string" ? input.command : undefined
             const cwd = typeof input?.cwd === "string" ? input.cwd : projectRoot
             const tool = event.tool.toLowerCase()
-            const shellTool = tool === "bash" || tool === "shell" || tool === "sh" || Boolean(command)
+            const shellTool =
+              tool === "bash" || tool === "shell" || tool === "sh" || Boolean(command)
             if (shellTool && command) {
               rememberShellCall(shellCalls, callID, { command, cwd, sessionID })
-              await core.handle({ kind: "tool", sessionID, callID, tool: event.tool, phase: "before", paths: stringPaths(input), input })
+              await core.handle({
+                kind: "tool",
+                sessionID,
+                callID,
+                tool: event.tool,
+                phase: "before",
+                paths: stringPaths(input),
+                input,
+              })
               await core.handle({ kind: "shell", sessionID, callID, command, cwd })
               return
             }
@@ -510,7 +585,9 @@ export function createV2Plugin() {
             const callID = String(event.id)
             const status = event.status
             const output =
-              status === "completed" ? resultText(event.result) : String((event.error as { message?: string })?.message ?? "")
+              status === "completed"
+                ? resultText(event.result)
+                : String((event.error as { message?: string })?.message ?? "")
             const nested = nestedShells.get(callID)
             if (nested) {
               nestedShells.delete(callID)
@@ -563,11 +640,17 @@ export function createV2Plugin() {
               ],
               signal: controller.signal,
             })) {
-              const data = (event as { data?: { sessionID?: string; id?: string; answer?: Record<string, unknown> } }).data
+              const data = (
+                event as {
+                  data?: { sessionID?: string; id?: string; answer?: Record<string, unknown> }
+                }
+              ).data
               const sessionID = data?.sessionID
               if (!sessionID) continue
               if (event.type === "session.execution.started") {
-                await safe("turn start", async () => core.handle({ kind: "turn", sessionID, phase: "start" }))
+                await safe("turn start", async () =>
+                  core.handle({ kind: "turn", sessionID, phase: "start" }),
+                )
               } else if (event.type === "session.execution.interrupted") {
                 await safe("interruption", async () =>
                   core.handle({ kind: "turn", sessionID, phase: "end", outcome: "interrupted" }),
@@ -594,7 +677,10 @@ export function createV2Plugin() {
                 if (pending.timer) clearTimeout(pending.timer)
                 const answer = data.answer ?? {}
                 const answers = Object.entries(answer)
-                  .map(([key, value]) => `- ${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+                  .map(
+                    ([key, value]) =>
+                      `- ${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`,
+                  )
                   .join("\n")
                 await safe("form reply", async () => {
                   await ctx.session.prompt({
@@ -609,12 +695,15 @@ export function createV2Plugin() {
                 if (pending?.timer) clearTimeout(pending.timer)
                 pendingForms.delete(data.id)
                 if (pending) {
-                  await core.command("off metafactory-new", pending.sessionID).catch(() => undefined)
+                  await core
+                    .command("off metafactory-new", pending.sessionID)
+                    .catch(() => undefined)
                 }
               }
             }
           } catch (error) {
-            if (!controller.signal.aborted) log("warn", "event subscription ended", { error: String(error) })
+            if (!controller.signal.aborted)
+              log("warn", "event subscription ended", { error: String(error) })
           }
         })()
 

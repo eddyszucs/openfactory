@@ -1,13 +1,13 @@
 import { promises as fs, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { VERSION, discoveryPath, readDiscovery } from "../src/adapters/codex/discovery.js"
+import { discoveryPath, readDiscovery, VERSION } from "../src/adapters/codex/discovery.js"
 import { HOST_VERSION } from "../src/adapters/host/daemon.js"
 import { checkFactoryLibrary } from "../src/core/check.js"
 import { contentHash } from "../src/core/hash.js"
 import { Openfactories } from "../src/core/openfactories.js"
 import { canonicalKey } from "../src/core/paths.js"
-import { TraceStore, parseTraceJsonl, traceToJsonl } from "../src/core/trace/trace.js"
+import { parseTraceJsonl, TraceStore, traceToJsonl } from "../src/core/trace/trace.js"
 import { cleanup, explicitFactory, factoryText, workspace, writeRepoFactory } from "./helpers.js"
 
 async function writeFixture(root: string, id: string, name: string, text: string): Promise<void> {
@@ -45,7 +45,9 @@ describe("persisted format versions", () => {
       const stored = host.storageMap.get("trust") as Record<string, unknown>
       expect(stored.$version).toBe(1)
       const project = canonicalKey(root)
-      expect((stored[project] as Record<string, string>).coding).toBe(core.registry.get("coding")?.hash)
+      expect((stored[project] as Record<string, string>).coding).toBe(
+        core.registry.get("coding")?.hash,
+      )
 
       const reloaded = new Openfactories(host)
       await reloaded.initialize()
@@ -73,7 +75,9 @@ describe("persisted format versions", () => {
     expect(parsed.events).toHaveLength(1)
     expect(parsed.events[0]?.kind).toBe("prompt")
 
-    const legacy = parseTraceJsonl(JSON.stringify({ at: 1, kind: "prompt", summary: "fix the bug" }))
+    const legacy = parseTraceJsonl(
+      JSON.stringify({ at: 1, kind: "prompt", summary: "fix the bug" }),
+    )
     expect(legacy.errors).toEqual([])
     expect(legacy.events).toHaveLength(1)
     expect(legacy.events[0]?.kind).toBe("prompt")
@@ -98,7 +102,13 @@ describe("persisted format versions", () => {
     try {
       await writeRepoFactory(root, "coding", factoryText())
       const fixture = [
-        JSON.stringify({ version: 1, at: 1, kind: "prompt", summary: "fix the bug in the parser", data: { origin: "user" } }),
+        JSON.stringify({
+          version: 1,
+          at: 1,
+          kind: "prompt",
+          summary: "fix the bug in the parser",
+          data: { origin: "user" },
+        }),
         JSON.stringify({
           version: 1,
           at: 2,
@@ -167,11 +177,16 @@ describe("persisted format versions", () => {
   })
 
   it("derives both exported versions from package.json instead of hardcoding them", () => {
-    const manifest = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as { version: string }
+    const manifest = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as {
+      version: string
+    }
     expect(VERSION).toBe(manifest.version)
     expect(HOST_VERSION).toBe(manifest.version)
 
-    const discoverySource = readFileSync(path.resolve("src", "adapters", "codex", "discovery.ts"), "utf8")
+    const discoverySource = readFileSync(
+      path.resolve("src", "adapters", "codex", "discovery.ts"),
+      "utf8",
+    )
     const hostSource = readFileSync(path.resolve("src", "adapters", "host", "daemon.ts"), "utf8")
     expect(discoverySource).not.toMatch(/export const VERSION\s*=\s*["']/)
     expect(hostSource).not.toMatch(/export const HOST_VERSION\s*=\s*["']/)

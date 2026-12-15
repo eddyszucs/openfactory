@@ -33,16 +33,20 @@ async function main(): Promise<number> {
     console.log(usage())
     return 0
   }
-  const project = typeof args.get("project") === "string" ? (args.get("project") as string) : process.cwd()
+  const project =
+    typeof args.get("project") === "string" ? (args.get("project") as string) : process.cwd()
   const data = typeof args.get("data") === "string" ? (args.get("data") as string) : undefined
   const home = typeof args.get("home") === "string" ? (args.get("home") as string) : undefined
   const removed = scrubEnvironment()
   if (args.has("debug") && removed.length > 0) {
-    process.stderr.write(`[openfactories:codex] scrubbed ${removed.length} credential-shaped environment variable(s)\n`)
+    process.stderr.write(
+      `[openfactories:codex] scrubbed ${removed.length} credential-shaped environment variable(s)\n`,
+    )
   }
   const idleText = args.get("idle")
   const idle = typeof idleText === "string" ? Number(idleText) : undefined
-  const skillsDir = typeof args.get("skills-dir") === "string" ? (args.get("skills-dir") as string) : undefined
+  const skillsDir =
+    typeof args.get("skills-dir") === "string" ? (args.get("skills-dir") as string) : undefined
 
   const daemon = await startCodexDaemon({
     projectDirectory: project,

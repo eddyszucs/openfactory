@@ -38,14 +38,17 @@ export function parseObserved(value: unknown): { event: Observed } | { error: st
       const text = optionalString(value, "text")
       if (text === undefined) return { error: "prompt.text must be a string" }
       const origin = value.origin
-      if (origin !== "user" && origin !== "plugin") return { error: 'prompt.origin must be "user" or "plugin"' }
+      if (origin !== "user" && origin !== "plugin")
+        return { error: 'prompt.origin must be "user" or "plugin"' }
       return {
         event: {
           kind: "prompt",
           sessionID,
           text,
           origin,
-          ...(optionalString(value, "messageID") ? { messageID: optionalString(value, "messageID") } : {}),
+          ...(optionalString(value, "messageID")
+            ? { messageID: optionalString(value, "messageID") }
+            : {}),
         },
       }
     }
@@ -55,13 +58,15 @@ export function parseObserved(value: unknown): { event: Observed } | { error: st
       const phase = value.phase
       if (!callID) return { error: "tool.callID is required" }
       if (!tool) return { error: "tool.tool is required" }
-      if (phase !== "before" && phase !== "after") return { error: 'tool.phase must be "before" or "after"' }
+      if (phase !== "before" && phase !== "after")
+        return { error: 'tool.phase must be "before" or "after"' }
       const status = value.status
       if (status !== undefined && status !== "completed" && status !== "error") {
         return { error: 'tool.status must be "completed" or "error"' }
       }
       const paths = pathsField(value.paths)
-      if (value.paths !== undefined && paths === undefined) return { error: "tool.paths must be an array of strings" }
+      if (value.paths !== undefined && paths === undefined)
+        return { error: "tool.paths must be an array of strings" }
       const output = optionalString(value, "output")
       return {
         event: {
@@ -94,7 +99,8 @@ export function parseObserved(value: unknown): { event: Observed } | { error: st
       const output = optionalString(value, "output")
       if (!callID) return { error: "result.callID is required" }
       if (!command) return { error: "result.command is required" }
-      if (typeof exit !== "number" || !Number.isFinite(exit)) return { error: "result.exit must be a number" }
+      if (typeof exit !== "number" || !Number.isFinite(exit))
+        return { error: "result.exit must be a number" }
       if (output === undefined) return { error: "result.output must be a string" }
       return { event: { kind: "result", sessionID, callID, command, exit, output } }
     }
@@ -107,9 +113,12 @@ export function parseObserved(value: unknown): { event: Observed } | { error: st
     }
     case "turn": {
       const phase = value.phase
-      if (phase !== "start" && phase !== "end") return { error: 'turn.phase must be "start" or "end"' }
+      if (phase !== "start" && phase !== "end")
+        return { error: 'turn.phase must be "start" or "end"' }
       const outcome = optionalString(value, "outcome")
-      return { event: { kind: "turn", sessionID, phase, ...(outcome !== undefined ? { outcome } : {}) } }
+      return {
+        event: { kind: "turn", sessionID, phase, ...(outcome !== undefined ? { outcome } : {}) },
+      }
     }
     case "factory": {
       const factoryID = stringField(value, "factoryID")
@@ -118,7 +127,13 @@ export function parseObserved(value: unknown): { event: Observed } | { error: st
       if (!action) return { error: "factory.action is required" }
       const detail = optionalString(value, "detail")
       return {
-        event: { kind: "factory", sessionID, factoryID, action, ...(detail !== undefined ? { detail } : {}) },
+        event: {
+          kind: "factory",
+          sessionID,
+          factoryID,
+          action,
+          ...(detail !== undefined ? { detail } : {}),
+        },
       }
     }
     default:

@@ -1,3 +1,5 @@
+import { contentHash, fullContentHash } from "../hash.js"
+import { redact } from "../redact.js"
 import type {
   Candidate,
   ClosingStep,
@@ -16,8 +18,6 @@ import type {
   TriggerMode,
 } from "../types.js"
 import { STAGES } from "../types.js"
-import { contentHash, fullContentHash } from "../hash.js"
-import { redact } from "../redact.js"
 
 /** Ledger notes are prose, not shell output; keep them readable while masking secrets. */
 const LEDGER_REDACT_MAX = 4_000
@@ -37,7 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function own(record: Record<string, unknown>, key: string): unknown {
-  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined
+  return Object.hasOwn(record, key) ? record[key] : undefined
 }
 
 function safeKeys(record: Record<string, unknown>): string[] {
@@ -145,7 +145,8 @@ function normalizeStepInfo(value: unknown): StepInfo | undefined {
   if (!isRecord(value)) return undefined
   const number = own(value, "number")
   const text = own(value, "text")
-  if (typeof number !== "number" || !Number.isFinite(number) || typeof text !== "string") return undefined
+  if (typeof number !== "number" || !Number.isFinite(number) || typeof text !== "string")
+    return undefined
   const section = own(value, "section") === "closing" ? "closing" : "steps"
   return { number, text, section }
 }
@@ -224,7 +225,9 @@ function normalizeRunFactory(value: unknown): RunFactory | undefined {
   }
   const layerValue = own(value, "layer")
   const layer: RunFactory["layer"] =
-    layerValue === "builtin" || layerValue === "global" || layerValue === "repo" ? layerValue : "global"
+    layerValue === "builtin" || layerValue === "global" || layerValue === "repo"
+      ? layerValue
+      : "global"
   const name = own(value, "name")
   const description = own(value, "description")
   const steps: StepInfo[] = []
@@ -323,7 +326,8 @@ function normalizeRun(value: unknown): Run | undefined {
   const outcome = own(value, "outcome")
   if (isOutcome(outcome)) run.outcome = outcome
   const lastFullStep = own(value, "lastFullStep")
-  if (typeof lastFullStep === "number" && Number.isFinite(lastFullStep)) run.lastFullStep = lastFullStep
+  if (typeof lastFullStep === "number" && Number.isFinite(lastFullStep))
+    run.lastFullStep = lastFullStep
   const pausedFrom = own(value, "pausedFrom")
   if (pausedFrom === "pending" || pausedFrom === "active") run.pausedFrom = pausedFrom
   const interrupted = own(value, "interrupted")
@@ -383,7 +387,9 @@ function normalizeOnceConsumed(value: unknown): Record<string, string[]> | undef
   return consumed
 }
 
-function normalizeLastInjection(value: unknown): NonNullable<SessionLedger["lastInjection"]> | undefined {
+function normalizeLastInjection(
+  value: unknown,
+): NonNullable<SessionLedger["lastInjection"]> | undefined {
   if (!isRecord(value)) return undefined
   const tokens = own(value, "tokens")
   if (typeof tokens !== "number" || !Number.isFinite(tokens)) return undefined
@@ -410,7 +416,10 @@ function normalizeLastInjection(value: unknown): NonNullable<SessionLedger["last
  * not a ledger for the expected session or uses an unsupported schema version.
  * Individual malformed runs are dropped rather than aborting the whole restore.
  */
-export function migrateLedger(value: unknown, expectedSessionID?: string): SessionLedger | undefined {
+export function migrateLedger(
+  value: unknown,
+  expectedSessionID?: string,
+): SessionLedger | undefined {
   if (!isRecord(value)) return undefined
   const version = own(value, "version")
   if (version !== undefined && version !== 0 && version !== 1) return undefined
@@ -471,7 +480,14 @@ export function migrateLedger(value: unknown, expectedSessionID?: string): Sessi
 }
 
 export function createLedger(sessionID: string, epoch?: string | number): SessionLedger {
-  const ledger: SessionLedger = { version: 1, sessionID, order: [], runs: {}, candidates: [], promptKeys: [] }
+  const ledger: SessionLedger = {
+    version: 1,
+    sessionID,
+    order: [],
+    runs: {},
+    candidates: [],
+    promptKeys: [],
+  }
   const clean = validEpoch(epoch)
   if (clean !== undefined) ledger.epoch = clean
   return ledger
@@ -522,7 +538,11 @@ export function engagedRuns(ledger: SessionLedger): Run[] {
   return orderedRuns(ledger).filter((run) => run.state !== "closed" && run.engaged)
 }
 
-export function scopeHolder(ledger: SessionLedger, scope: string, ignore?: string): Run | undefined {
+export function scopeHolder(
+  ledger: SessionLedger,
+  scope: string,
+  ignore?: string,
+): Run | undefined {
   return Object.values(ledger.runs).find(
     (run) => run.factory.scope === scope && run.state !== "closed" && run.factory.id !== ignore,
   )
@@ -547,7 +567,9 @@ export function nextStep(run: Run): StepInfo | undefined {
     text: step.text ?? step.id,
     section: "closing",
   }))
-  const ordered: StepInfo[] = [...factory.steps, ...closing].sort((left, right) => left.number - right.number)
+  const ordered: StepInfo[] = [...factory.steps, ...closing].sort(
+    (left, right) => left.number - right.number,
+  )
   return ordered.find((step) => {
     const closingStep = factory.closing.find((entry) => entry.step === step.number)
     if (closingStep) return !closingStepSatisfied(run, closingStep)
@@ -682,7 +704,10 @@ export function addCandidate(ledger: SessionLedger, candidate: Candidate): void 
   if (ledger.candidates.length > 50) ledger.candidates.splice(0, ledger.candidates.length - 50)
 }
 
-export function rememberIntentSuppression(ledger: SessionLedger, suppression: IntentSuppression): void {
+export function rememberIntentSuppression(
+  ledger: SessionLedger,
+  suppression: IntentSuppression,
+): void {
   const clean: IntentSuppression = { ...suppression, detail: redactLedgerText(suppression.detail) }
   ledger.intentSuppressions ??= []
   const duplicate = ledger.intentSuppressions.some(
@@ -779,7 +804,12 @@ export function skipStep(run: Run, step: number, reason: string, at: number): bo
   return true
 }
 
-export function promptKey(sessionID: string, factoryID: string, messageID: string | undefined, text: string): string {
+export function promptKey(
+  sessionID: string,
+  factoryID: string,
+  messageID: string | undefined,
+  text: string,
+): string {
   const message = messageID ?? contentHash(text)
   return `${sessionID}\u0000${factoryID}\u0000${message}`
 }
@@ -794,9 +824,17 @@ export function rememberPromptKey(ledger: SessionLedger, key: string): boolean {
 /** Maximum onceConsumed keys retained per factory; oldest keys are trimmed on push. */
 export const ONCE_CONSUMED_LIMIT = 500
 
-export function consumeOnce(ledger: SessionLedger, factoryID: string, predicateID: string): boolean {
+export function consumeOnce(
+  ledger: SessionLedger,
+  factoryID: string,
+  predicateID: string,
+): boolean {
   ledger.onceConsumed ??= {}
-  const list = (ledger.onceConsumed[factoryID] ??= [])
+  let list = ledger.onceConsumed[factoryID]
+  if (!list) {
+    list = []
+    ledger.onceConsumed[factoryID] = list
+  }
   const key = predicateID
   if (list.includes(key)) return false
   list.push(key)
@@ -804,7 +842,11 @@ export function consumeOnce(ledger: SessionLedger, factoryID: string, predicateI
   return true
 }
 
-export function onceConsumed(ledger: SessionLedger, factoryID: string, predicateID: string): boolean {
+export function onceConsumed(
+  ledger: SessionLedger,
+  factoryID: string,
+  predicateID: string,
+): boolean {
   return Boolean(ledger.onceConsumed?.[factoryID]?.includes(predicateID))
 }
 
@@ -823,7 +865,10 @@ export function closingStepSatisfied(run: Run, step: ClosingStep): boolean {
   if (!state) return false
   if (state.status === "skipped") return true
   if (step.verify) return state.status === "done" && state.evidenceKind === "observed"
-  if (step.attest) return state.status === "attested" || (state.status === "done" && state.evidenceKind === "attested")
+  if (step.attest)
+    return (
+      state.status === "attested" || (state.status === "done" && state.evidenceKind === "attested")
+    )
   return false
 }
 

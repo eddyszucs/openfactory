@@ -129,7 +129,9 @@ describe("trust hash binding", () => {
       const stored = host.storageMap.get("trust") as Record<string, unknown>
       const project = canonicalKey(root)
       expect((stored[project] as Record<string, string>).coding).toBe(restored?.hash)
-      expect((stored.$full as Record<string, Record<string, string>>)[project]?.coding).toBe(restored?.fullHash)
+      expect((stored.$full as Record<string, Record<string, string>>)[project]?.coding).toBe(
+        restored?.fullHash,
+      )
 
       const revoked = await core.command("revoke coding", "s")
       expect(revoked.output).toContain("Revoked")
@@ -137,7 +139,8 @@ describe("trust hash binding", () => {
       const afterRevoke = host.storageMap.get("trust") as Record<string, unknown>
       expect((afterRevoke[project] as Record<string, string>)?.coding).toBeUndefined()
       expect(
-        (afterRevoke.$full as Record<string, Record<string, string>> | undefined)?.[project]?.coding,
+        (afterRevoke.$full as Record<string, Record<string, string>> | undefined)?.[project]
+          ?.coding,
       ).toBeUndefined()
     } finally {
       await cleanup({ root })

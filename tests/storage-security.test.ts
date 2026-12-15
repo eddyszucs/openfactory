@@ -1,9 +1,15 @@
-import { promises as fs } from "node:fs"
+import { type Dirent, promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { ensureStateDirectory as ensureCodexStateDirectory, FileStorage } from "../src/adapters/codex/storage.js"
-import { createFileStorage, ensureStateDirectory as ensureHostStateDirectory } from "../src/adapters/host/storage.js"
+import {
+  ensureStateDirectory as ensureCodexStateDirectory,
+  FileStorage,
+} from "../src/adapters/codex/storage.js"
+import {
+  createFileStorage,
+  ensureStateDirectory as ensureHostStateDirectory,
+} from "../src/adapters/host/storage.js"
 
 interface StorageLike {
   get(key: string): Promise<unknown | undefined>
@@ -48,7 +54,13 @@ async function createFixture(): Promise<Fixture> {
   const marker = path.join(base, "outside.json")
   const markerContent = JSON.stringify({ marker: "do-not-touch" })
   await fs.writeFile(marker, markerContent, "utf8")
-  return { base, root, marker, markerContent, cleanup: () => fs.rm(base, { recursive: true, force: true }) }
+  return {
+    base,
+    root,
+    marker,
+    markerContent,
+    cleanup: () => fs.rm(base, { recursive: true, force: true }),
+  }
 }
 
 async function captureError(action: () => Promise<unknown>): Promise<unknown> {
@@ -63,7 +75,7 @@ async function captureError(action: () => Promise<unknown>): Promise<unknown> {
 async function listOutsideJsonFiles(base: string, root: string): Promise<string[]> {
   const found: string[] = []
   const walk = async (directory: string): Promise<void> => {
-    let entries
+    let entries: Dirent[]
     try {
       entries = await fs.readdir(directory, { withFileTypes: true })
     } catch (error) {
@@ -91,7 +103,12 @@ for (const backend of backends) {
         const before = await listOutsideJsonFiles(fixture.base, fixture.root)
         expect(before).toEqual(["outside.json"])
 
-        for (const key of ["ledger/../../outside", "../outside", "ledger/..", "a/../../evil/deep"]) {
+        for (const key of [
+          "ledger/../../outside",
+          "../outside",
+          "ledger/..",
+          "a/../../evil/deep",
+        ]) {
           const error = await captureError(() => storage.set(key, { key, evil: true }))
           expect(await fs.readFile(fixture.marker, "utf8")).toBe(fixture.markerContent)
           expect(await listOutsideJsonFiles(fixture.base, fixture.root)).toEqual(before)
@@ -136,7 +153,9 @@ for (const backend of backends) {
         expect(await storage.get("trust")).toEqual({ project: {} })
         await storage.set("ledger/..hidden", { hidden: true })
         expect(await storage.get("ledger/..hidden")).toEqual({ hidden: true })
-        expect(await fs.readFile(path.join(fixture.root, "ledger", "..hidden.json"), "utf8")).toContain("hidden")
+        expect(
+          await fs.readFile(path.join(fixture.root, "ledger", "..hidden.json"), "utf8"),
+        ).toContain("hidden")
         await storage.remove("ledger/parent#agent:child")
         expect(await storage.get("ledger/parent#agent:child")).toBeUndefined()
       } finally {

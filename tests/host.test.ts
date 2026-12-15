@@ -68,7 +68,9 @@ describe("Codex host daemon", () => {
         token: daemon.discovery.token,
         body: { sessionID: "s1" },
       })
-      expect((inject.body as { injection?: { text: string } }).injection?.text).toContain('<factory id="coding"')
+      expect((inject.body as { injection?: { text: string } }).injection?.text).toContain(
+        '<factory id="coding"',
+      )
 
       await requestJson(`${url}/hook/SessionEnd`, {
         method: "POST",
@@ -90,7 +92,9 @@ describe("Codex host daemon", () => {
         token: daemon.discovery.token,
         body: { sessionID: "s1" },
       })
-      expect((restored.body as { injection?: { text: string } }).injection?.text).toContain('<factory id="coding"')
+      expect((restored.body as { injection?: { text: string } }).injection?.text).toContain(
+        '<factory id="coding"',
+      )
 
       const ledger = await new FileStorage(data).get("ledger/s1")
       expect((ledger as { runs?: Record<string, unknown> }).runs?.coding).toBeDefined()
@@ -143,7 +147,12 @@ describe("Codex host daemon", () => {
       await requestJson(`${url}/hook/UserPromptSubmit`, {
         method: "POST",
         token,
-        body: { session_id: "s1", turn_id: "turn-1", cwd: base.root, prompt: "/factory approve coding" },
+        body: {
+          session_id: "s1",
+          turn_id: "turn-1",
+          cwd: base.root,
+          prompt: "/factory approve coding",
+        },
       })
       const allowed = await requestJson(`${url}/command`, {
         method: "POST",
@@ -151,7 +160,8 @@ describe("Codex host daemon", () => {
         body: { sessionID: "s1", args: "approve coding" },
       })
       expect(allowed.status).toBe(200)
-      const allowedResult = (allowed.body as { result?: { isError?: boolean; content?: string } }).result
+      const allowedResult = (allowed.body as { result?: { isError?: boolean; content?: string } })
+        .result
       expect(allowedResult?.isError).not.toBe(true)
       expect(allowedResult?.content).toContain("Approved")
       expect(daemon.core.registry.get("coding")?.trusted).toBe(true)
@@ -245,7 +255,9 @@ describe("Codex host daemon", () => {
     try {
       await fs.writeFile(blocked, "x", "utf8")
       const warnings: { message: string; fields?: unknown }[] = []
-      const storage = new FileStorage(blocked, (message, fields) => warnings.push({ message, fields }))
+      const storage = new FileStorage(blocked, (message, fields) =>
+        warnings.push({ message, fields }),
+      )
       await storage.set("ledger/s1", { sessionID: "s1" })
       await storage.set("ledger/s2", { sessionID: "s2" })
       expect(warnings).toHaveLength(1)

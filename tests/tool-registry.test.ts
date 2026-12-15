@@ -5,7 +5,7 @@ import { CODEX_TOOLS } from "../src/adapters/codex/adapter.js"
 import { startCodexDaemon } from "../src/adapters/codex/daemon.js"
 import { requestJson } from "../src/adapters/codex/discovery.js"
 import { MCP_TOOLS } from "../src/adapters/codex/mcp.js"
-import { startHostDaemon, type HostDaemon } from "../src/adapters/host/daemon.js"
+import { type HostDaemon, startHostDaemon } from "../src/adapters/host/daemon.js"
 import { TOOL_ROUTES, type ToolName } from "../src/adapters/host/protocol.js"
 import { FACTORY_TOOLS, type FactoryTool } from "../src/core/types.js"
 import { cleanup, workspace } from "./helpers.js"
@@ -33,7 +33,9 @@ describe("tool registry", () => {
     expect(hostProtocol).toContain("FACTORY_TOOLS")
     expect(hostProtocol).not.toContain('factory_step: "/tool/factory_step"')
     expect(codexDaemon).toContain("CODEX_TOOLS")
-    expect(codexDaemon).not.toContain('["factory_step", "factory_show", "factory_brief", "factory_command"]')
+    expect(codexDaemon).not.toContain(
+      '["factory_step", "factory_show", "factory_brief", "factory_command"]',
+    )
   })
 
   it("accepts each core tool route on the Claude host daemon and rejects factory_command", async () => {

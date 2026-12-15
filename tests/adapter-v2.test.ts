@@ -41,17 +41,24 @@ async function createV2Harness() {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "openfactories-v2-shell-"))
   const root = path.join(base, "repo")
   const factoryText = explicitFactory({
-    state: '    state:\n      - id: result-seen\n        on: shell.result\n        command: "echo"\n',
+    state:
+      '    state:\n      - id: result-seen\n        on: shell.result\n        command: "echo"\n',
   })
   const hash = contentHash(factoryText)
   await fs.mkdir(path.join(root, ".agents", "factories", "leak"), { recursive: true })
-  await fs.writeFile(path.join(root, ".agents", "factories", "leak", "SKILL.md"), factoryText, "utf8")
+  await fs.writeFile(
+    path.join(root, ".agents", "factories", "leak", "SKILL.md"),
+    factoryText,
+    "utf8",
+  )
 
   const storage = new Map<string, unknown>()
   storage.set("trust", { [root]: { leak: hash } })
   const hooks = new Map<string, (event: unknown) => Promise<void> | void>()
   const toolHooks = new Map<string, (event: unknown) => Promise<void> | void>()
-  const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>((skill) => skill.id)
+  const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>(
+    (skill) => skill.id,
+  )
   const commands = new Map<string, { execute(input: unknown): Promise<void> }>()
   const tools = new Map<string, unknown>()
   const eventQueue: V2Event[] = []
@@ -77,7 +84,15 @@ async function createV2Harness() {
       remove: async (key: string) => {
         storage.delete(key)
       },
-      scan: async ({ prefix, after, limit }: { prefix: string; after?: string; limit?: number }) => {
+      scan: async ({
+        prefix,
+        after,
+        limit,
+      }: {
+        prefix: string
+        after?: string
+        limit?: number
+      }) => {
         const keys = [...storage.keys()].filter((key) => key.startsWith(prefix)).sort()
         const start = after ? keys.findIndex((key) => key > after) : 0
         const index = start === -1 ? keys.length : start
@@ -242,14 +257,20 @@ describe("V2 adapter against a fake context", () => {
     const factoryText = explicitFactory()
     const hash = contentHash(factoryText)
     await fs.mkdir(path.join(root, ".agents", "factories", "coding"), { recursive: true })
-    await fs.writeFile(path.join(root, ".agents", "factories", "coding", "SKILL.md"), factoryText, "utf8")
+    await fs.writeFile(
+      path.join(root, ".agents", "factories", "coding", "SKILL.md"),
+      factoryText,
+      "utf8",
+    )
 
     const storage = new Map<string, unknown>()
     storage.set("trust", { [root]: { coding: hash } })
     const hooks = new Map<string, (event: unknown) => Promise<void> | void>()
     const toolHooks = new Map<string, (event: unknown) => Promise<void> | void>()
     const prompts: { text: string; metadata?: unknown }[] = []
-    const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>((skill) => skill.id)
+    const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>(
+      (skill) => skill.id,
+    )
     const commands = new Map<string, { execute(input: unknown): Promise<void> }>()
     const tools = new Map<string, unknown>()
 
@@ -268,7 +289,15 @@ describe("V2 adapter against a fake context", () => {
         remove: async (key: string) => {
           storage.delete(key)
         },
-        scan: async ({ prefix, after, limit }: { prefix: string; after?: string; limit?: number }) => {
+        scan: async ({
+          prefix,
+          after,
+          limit,
+        }: {
+          prefix: string
+          after?: string
+          limit?: number
+        }) => {
           const keys = [...storage.keys()].filter((key) => key.startsWith(prefix)).sort()
           const start = after ? keys.findIndex((key) => key > after) : 0
           const index = start === -1 ? keys.length : start
@@ -390,7 +419,9 @@ describe("V2 adapter against a fake context", () => {
     const hooks = new Map<string, (event: unknown) => Promise<void> | void>()
     const toolHooks = new Map<string, (event: unknown) => Promise<void> | void>()
     const prompts: { text: string; delivery?: string }[] = []
-    const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>((skill) => skill.id)
+    const skills = editor<{ id: string; name: string; content: string; autoinvoke?: boolean }>(
+      (skill) => skill.id,
+    )
     const commands = new Map<string, { execute(input: unknown): Promise<void> }>()
     const tools = new Map<string, unknown>()
 
@@ -423,7 +454,15 @@ describe("V2 adapter against a fake context", () => {
         remove: async (key: string) => {
           storage.delete(key)
         },
-        scan: async ({ prefix, after, limit }: { prefix: string; after?: string; limit?: number }) => {
+        scan: async ({
+          prefix,
+          after,
+          limit,
+        }: {
+          prefix: string
+          after?: string
+          limit?: number
+        }) => {
           const keys = [...storage.keys()].filter((key) => key.startsWith(prefix)).sort()
           const start = after ? keys.findIndex((key) => key > after) : 0
           const index = start === -1 ? keys.length : start
@@ -513,8 +552,15 @@ describe("V2 adapter against a fake context", () => {
       await command!.execute({ sessionID: "s1", prompt: { text: "new" }, delivery: "steer" })
       releaseEvents()
       await reminder
-      expect(prompts.some((prompt) => prompt.text.startsWith("The user answered the interview form."))).toBe(true)
-      expect(prompts.some((prompt) => prompt.text !== "" && !prompt.text.startsWith("The user answered the interview form."))).toBe(true)
+      expect(
+        prompts.some((prompt) => prompt.text.startsWith("The user answered the interview form.")),
+      ).toBe(true)
+      expect(
+        prompts.some(
+          (prompt) =>
+            prompt.text !== "" && !prompt.text.startsWith("The user answered the interview form."),
+        ),
+      ).toBe(true)
     } finally {
       if (reminderTimer) clearTimeout(reminderTimer)
       if (typeof cleanup === "function") await cleanup()

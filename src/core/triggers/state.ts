@@ -1,6 +1,6 @@
 import { pathMatches } from "../glob.js"
-import { compilePattern, findPattern } from "../regex.js"
 import { toRepoRelative } from "../paths.js"
+import { compilePattern, findPattern } from "../regex.js"
 import { oneLine } from "../text.js"
 import type { Observed, PathSpec, Predicate, RepoConfig, VcsState } from "../types.js"
 
@@ -71,12 +71,22 @@ function pathValue(projectRoot: string, value: string): string {
   return normal.replace(/^\.\//, "")
 }
 
-function toolMatches(predicate: Predicate, event: Extract<Observed, { kind: "tool" }>, context: PredicateContext): PredicateMatch | null {
-  if (predicate.tools && !predicate.tools.some((tool) => tool.toLowerCase() === event.tool.toLowerCase())) return null
+function toolMatches(
+  predicate: Predicate,
+  event: Extract<Observed, { kind: "tool" }>,
+  context: PredicateContext,
+): PredicateMatch | null {
+  if (
+    predicate.tools &&
+    !predicate.tools.some((tool) => tool.toLowerCase() === event.tool.toLowerCase())
+  )
+    return null
   const paths = pathsFor(event, context.projectRoot)
   const defaults: PathSpec | undefined = context.config.source
   const sourceTools = context.sourceTools ?? DEFAULT_SOURCE_TOOLS
-  const shouldClassify = Boolean(predicate.path) || (predicate.tools ?? []).some((tool) => hasSourceTool(sourceTools, tool))
+  const shouldClassify =
+    Boolean(predicate.path) ||
+    (predicate.tools ?? []).some((tool) => hasSourceTool(sourceTools, tool))
   if (shouldClassify) {
     const matching = paths.filter((value) => pathMatches(value, predicate.path, defaults))
     if (matching.length === 0) return null
@@ -101,8 +111,10 @@ function requirementMatches(predicate: Predicate, context: PredicateContext): bo
   for (const requirement of predicate.require ?? []) {
     if (!requirement.vcs) continue
     if (!context.vcs) return false
-    if (requirement.vcs.dirty !== undefined && requirement.vcs.dirty !== context.vcs.dirty) return false
-    if (requirement.vcs.branch && !boundedRegexMatch(requirement.vcs.branch, context.vcs.branch)) return false
+    if (requirement.vcs.dirty !== undefined && requirement.vcs.dirty !== context.vcs.dirty)
+      return false
+    if (requirement.vcs.branch && !boundedRegexMatch(requirement.vcs.branch, context.vcs.branch))
+      return false
   }
   return true
 }
@@ -129,10 +141,14 @@ const PREDICATE_EVALUATORS: Record<Predicate["on"], PredicateEvaluator> = {
   },
   "shell.result": (predicate, event) => {
     if (event.kind !== "result") return null
-    const commandMatches = predicate.command ? boundedRegexMatch(predicate.command, event.command) : true
+    const commandMatches = predicate.command
+      ? boundedRegexMatch(predicate.command, event.command)
+      : true
     if (!commandMatches) return null
     const exitMatches = predicate.exit === undefined ? true : predicate.exit === event.exit
-    const outputMatches = predicate.output ? boundedRegexMatch(predicate.output, event.output) : true
+    const outputMatches = predicate.output
+      ? boundedRegexMatch(predicate.output, event.output)
+      : true
     let matched = exitMatches && outputMatches
     if (predicate.negate) matched = !matched
     if (!matched) return null

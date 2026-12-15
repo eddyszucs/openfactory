@@ -4,7 +4,10 @@ import { loadLedger, saveLedger } from "../src/core/ledger/persistence.js"
 import type { SessionLedger } from "../src/core/types.js"
 import { cleanup, workspace } from "./helpers.js"
 
-function warningsFor(host: { logs: { level: string; message: string }[] }, sessionID: string): number {
+function warningsFor(
+  host: { logs: { level: string; message: string }[] },
+  sessionID: string,
+): number {
   return host.logs.filter(
     (entry) =>
       entry.level === "warn" &&
@@ -95,7 +98,13 @@ describe("ledger persistence", () => {
   it("logs a warning, backs up a corrupt or unsupported ledger, and returns fresh", async () => {
     const { root, host } = await workspace()
     try {
-      const corrupt = { sessionID: "s-corrupt", runs: "not-a-record", order: [], candidates: [], promptKeys: [] }
+      const corrupt = {
+        sessionID: "s-corrupt",
+        runs: "not-a-record",
+        order: [],
+        candidates: [],
+        promptKeys: [],
+      }
       const unsupported = {
         version: 99,
         sessionID: "s-version",
@@ -165,7 +174,9 @@ describe("ledger persistence", () => {
         expect(warningsFor(host, "s1")).toBeGreaterThan(0)
         expect(
           host.logs.some(
-            (entry) => entry.level === "warn" && String((entry.fields as { error?: unknown })?.error).includes("read boom"),
+            (entry) =>
+              entry.level === "warn" &&
+              String((entry.fields as { error?: unknown })?.error).includes("read boom"),
           ),
         ).toBe(true)
       } finally {
@@ -189,7 +200,9 @@ describe("ledger persistence", () => {
         expect(warningsFor(host, "s1")).toBeGreaterThan(0)
         expect(
           host.logs.some(
-            (entry) => entry.level === "warn" && String((entry.fields as { error?: unknown })?.error).includes("write boom"),
+            (entry) =>
+              entry.level === "warn" &&
+              String((entry.fields as { error?: unknown })?.error).includes("write boom"),
           ),
         ).toBe(true)
 
@@ -199,7 +212,9 @@ describe("ledger persistence", () => {
         expect(loaded).toEqual(createLedger("s2"))
         expect(
           host.logs.some(
-            (entry) => entry.level === "warn" && entry.message.includes("cannot back up corrupt ledger for s2"),
+            (entry) =>
+              entry.level === "warn" &&
+              entry.message.includes("cannot back up corrupt ledger for s2"),
           ),
         ).toBe(true)
       } finally {

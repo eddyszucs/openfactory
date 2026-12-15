@@ -1,5 +1,5 @@
-import { createV2Plugin } from "./adapters/opencode-v2.js"
 import { createV1Plugin } from "./adapters/opencode-v1.js"
+import { createV2Plugin } from "./adapters/opencode-v2.js"
 
 const v2 = createV2Plugin()
 
@@ -12,7 +12,7 @@ export default {
   server: createV1Plugin(),
 }
 
-export { createV2Plugin, createV1Plugin }
-export { Openfactories } from "./core/openfactories.js"
-export type { CommandResult, FactoryStepInput, FactoryShowInput } from "./core/openfactories.js"
 export * from "./core/index.js"
+export type { CommandResult, FactoryShowInput, FactoryStepInput } from "./core/openfactories.js"
+export { Openfactories } from "./core/openfactories.js"
+export { createV1Plugin, createV2Plugin }

@@ -6,7 +6,12 @@ import { parseTraceJsonl } from "../src/core/trace/trace.js"
 import { cleanup, factoryText, workspace, writeRepoFactory } from "./helpers.js"
 
 const trace = [
-  JSON.stringify({ at: 1, kind: "prompt", summary: "fix the bug in the parser", data: { origin: "user" } }),
+  JSON.stringify({
+    at: 1,
+    kind: "prompt",
+    summary: "fix the bug in the parser",
+    data: { origin: "user" },
+  }),
   JSON.stringify({
     at: 2,
     kind: "tool",
@@ -47,7 +52,11 @@ describe("openfactories check", () => {
   it("reports a lint error in a factory file", async () => {
     const { root } = await workspace()
     try {
-      await writeRepoFactory(root, "coding", factoryText({ intent: '    intent:\n      - regex: "["\n' }))
+      await writeRepoFactory(
+        root,
+        "coding",
+        factoryText({ intent: '    intent:\n      - regex: "["\n' }),
+      )
       const result = await checkFactoryLibrary(path.join(root, ".agents", "factories"))
       expect(result.ok).toBe(false)
       expect(result.findings.some((finding) => finding.rule === "intent-regex")).toBe(true)
@@ -63,9 +72,11 @@ describe("openfactories check", () => {
       await writeFixture(root, "coding", "broken.jsonl", '{"at": 1, "kind": "prompt"')
       const result = await checkFactoryLibrary(path.join(root, ".agents", "factories"))
       expect(result.ok).toBe(false)
-      expect(result.findings.some((finding) => finding.rule === "fixture-jsonl" && finding.message.includes("line 1"))).toBe(
-        true,
-      )
+      expect(
+        result.findings.some(
+          (finding) => finding.rule === "fixture-jsonl" && finding.message.includes("line 1"),
+        ),
+      ).toBe(true)
     } finally {
       await cleanup({ root })
     }
@@ -95,11 +106,17 @@ describe("openfactories check", () => {
   it("reports a replay trigger that never fires", async () => {
     const { root } = await workspace()
     try {
-      await writeRepoFactory(root, "coding", factoryText({ intent: '    intent:\n      - phrases: ["deploy"]\n', state: "" }))
+      await writeRepoFactory(
+        root,
+        "coding",
+        factoryText({ intent: '    intent:\n      - phrases: ["deploy"]\n', state: "" }),
+      )
       await writeFixture(root, "coding", "unrelated.jsonl", trace)
       const result = await checkFactoryLibrary(path.join(root, ".agents", "factories"))
       expect(result.ok).toBe(false)
-      expect(result.findings.some((finding) => finding.message.includes("no draft trigger"))).toBe(true)
+      expect(result.findings.some((finding) => finding.message.includes("no draft trigger"))).toBe(
+        true,
+      )
     } finally {
       await cleanup({ root })
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parseFactory, splitFrontmatter, parseBodySections } from "../src/core/factory/parse.js"
-import { factoryText, explicitFactory } from "./helpers.js"
+import { parseBodySections, parseFactory, splitFrontmatter } from "../src/core/factory/parse.js"
+import { explicitFactory, factoryText } from "./helpers.js"
 
 const source = (id: string) => ({ path: `/tmp/${id}/SKILL.md`, directory: `/tmp/${id}` })
 
@@ -62,7 +62,12 @@ describe("factory parsing", () => {
 
   it("rejects a missing name", () => {
     const text = explicitFactory().replace("name: Coding\n", "")
-    const factory = parseFactory({ id: "coding", layer: "global", source: source("coding"), fileText: text })
+    const factory = parseFactory({
+      id: "coding",
+      layer: "global",
+      source: source("coding"),
+      fileText: text,
+    })
     expect(factory.valid).toBe(false)
     expect(factory.lint.some((finding) => finding.rule === "name")).toBe(true)
   })
@@ -73,7 +78,7 @@ describe("factory parsing", () => {
       layer: "global",
       source: source("coding"),
       fileText: factoryText({
-        state: '    state:\n      - id: bad\n        on: deploy\n        once: sometimes\n',
+        state: "    state:\n      - id: bad\n        on: deploy\n        once: sometimes\n",
       }),
     })
     expect(factory.valid).toBe(false)
@@ -82,7 +87,12 @@ describe("factory parsing", () => {
 
   it("rejects a missing scope", () => {
     const text = explicitFactory().replace("  openfactories/scope: code-style\n", "")
-    const factory = parseFactory({ id: "coding", layer: "global", source: source("coding"), fileText: text })
+    const factory = parseFactory({
+      id: "coding",
+      layer: "global",
+      source: source("coding"),
+      fileText: text,
+    })
     expect(factory.valid).toBe(false)
     expect(factory.lint.some((finding) => finding.rule === "scope")).toBe(true)
   })
@@ -143,7 +153,12 @@ describe("factory parsing", () => {
     const text = explicitFactory({
       closing: "  openfactories/closing:\n    - step: 3\n      id: nothing\n",
     })
-    const factory = parseFactory({ id: "coding", layer: "global", source: source("coding"), fileText: text })
+    const factory = parseFactory({
+      id: "coding",
+      layer: "global",
+      source: source("coding"),
+      fileText: text,
+    })
     expect(factory.valid).toBe(false)
     expect(factory.lint.some((finding) => finding.rule === "closing-evidence")).toBe(true)
   })

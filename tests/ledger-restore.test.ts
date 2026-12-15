@@ -30,7 +30,10 @@ function corruptLedger(sessionID: string): Record<string, unknown> {
   }
 }
 
-function warningsFor(host: { logs: { level: string; message: string }[] }, sessionID: string): number {
+function warningsFor(
+  host: { logs: { level: string; message: string }[] },
+  sessionID: string,
+): number {
   return host.logs.filter(
     (entry) =>
       entry.level === "warn" &&

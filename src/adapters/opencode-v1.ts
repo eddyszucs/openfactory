@@ -1,6 +1,12 @@
 import os from "node:os"
 import { fileURLToPath } from "node:url"
-import { tool, type Hooks, type Plugin, type PluginInput, type PluginOptions } from "@opencode-ai/plugin"
+import {
+  type Hooks,
+  type Plugin,
+  type PluginInput,
+  type PluginOptions,
+  tool,
+} from "@opencode-ai/plugin"
 import { Openfactories } from "../core/openfactories.js"
 import { gitStatus } from "../core/shell/shell.js"
 import type { CoreHost } from "../core/types.js"
@@ -44,7 +50,8 @@ function textParts(parts: unknown): string {
   return parts
     .map((part) => {
       if (!part || typeof part !== "object") return ""
-      if ((part as { type?: string }).type === "text") return String((part as { text?: unknown }).text ?? "")
+      if ((part as { type?: string }).type === "text")
+        return String((part as { text?: unknown }).text ?? "")
       return ""
     })
     .join("\n")
@@ -113,7 +120,9 @@ export function createV1Plugin(): Plugin {
       vcsStatus: async () => gitStatus(projectRoot),
       isChildSession: async (sessionID) => {
         try {
-          const response = (await input.client.session.get({ path: { id: sessionID } })) as unknown as {
+          const response = (await input.client.session.get({
+            path: { id: sessionID },
+          })) as unknown as {
             data?: { parentID?: string }
             parentID?: string
           }
@@ -125,7 +134,9 @@ export function createV1Plugin(): Plugin {
       },
       parentSessionID: async (sessionID) => {
         try {
-          const response = (await input.client.session.get({ path: { id: sessionID } })) as unknown as {
+          const response = (await input.client.session.get({
+            path: { id: sessionID },
+          })) as unknown as {
             data?: { parentID?: string }
             parentID?: string
           }
@@ -162,16 +173,26 @@ export function createV1Plugin(): Plugin {
       core = new Openfactories(host, {
         debug,
         maxBlockTokens:
-          typeof pluginOptions.maxBlockTokens === "number" ? pluginOptions.maxBlockTokens : undefined,
-        maxReminders: typeof pluginOptions.maxReminders === "number" ? pluginOptions.maxReminders : undefined,
-        maxTraceEvents: typeof pluginOptions.maxTraceEvents === "number" ? pluginOptions.maxTraceEvents : undefined,
+          typeof pluginOptions.maxBlockTokens === "number"
+            ? pluginOptions.maxBlockTokens
+            : undefined,
+        maxReminders:
+          typeof pluginOptions.maxReminders === "number" ? pluginOptions.maxReminders : undefined,
+        maxTraceEvents:
+          typeof pluginOptions.maxTraceEvents === "number"
+            ? pluginOptions.maxTraceEvents
+            : undefined,
         samplePrompts: Array.isArray(pluginOptions.samplePrompts)
-          ? pluginOptions.samplePrompts.filter((value): value is string => typeof value === "string")
+          ? pluginOptions.samplePrompts.filter(
+              (value): value is string => typeof value === "string",
+            )
           : undefined,
       })
       await core.initialize()
     } catch (error) {
-      log("error", "core initialization failed; explicit use is unavailable", { error: String(error) })
+      log("error", "core initialization failed; explicit use is unavailable", {
+        error: String(error),
+      })
       return {}
     }
 
@@ -203,7 +224,10 @@ export function createV1Plugin(): Plugin {
           description:
             "Record progress on an active factory step. Use status attested when no machine check exists, and blocked to record a conflict between factories.",
           args: {
-            factory: tool.schema.string().optional().describe("Factory id; required when more than one is active."),
+            factory: tool.schema
+              .string()
+              .optional()
+              .describe("Factory id; required when more than one is active."),
             step: tool.schema.number().int().positive(),
             status: tool.schema.enum(["done", "attested", "blocked"]),
             note: tool.schema.string().optional(),
@@ -222,9 +246,13 @@ export function createV1Plugin(): Plugin {
           },
         }),
         factory_show: tool({
-          description: "Return the full playbook of an active factory and force a full injection on the next call.",
+          description:
+            "Return the full playbook of an active factory and force a full injection on the next call.",
           args: {
-            factory: tool.schema.string().optional().describe("Factory id; required when more than one is active."),
+            factory: tool.schema
+              .string()
+              .optional()
+              .describe("Factory id; required when more than one is active."),
           },
           execute: async (args, context) => {
             const result = await core.factoryShow({ factory: args.factory }, context.sessionID)
@@ -235,7 +263,10 @@ export function createV1Plugin(): Plugin {
           description:
             "Return the steps and closing checks a subagent brief must carry. Use this before delegating work to a child session.",
           args: {
-            factory: tool.schema.string().optional().describe("Factory id; required when more than one is active."),
+            factory: tool.schema
+              .string()
+              .optional()
+              .describe("Factory id; required when more than one is active."),
           },
           execute: async (args, context) => {
             const result = await core.factoryBrief({ factory: args.factory }, context.sessionID)
@@ -292,7 +323,11 @@ export function createV1Plugin(): Plugin {
           const cwd = typeof args?.cwd === "string" ? args.cwd : projectRoot
           const shellTool = event.tool === "bash" || event.tool === "shell" || Boolean(command)
           if (shellTool && command) {
-            rememberShellCall(shellCalls, event.callID, { command, cwd, sessionID: event.sessionID })
+            rememberShellCall(shellCalls, event.callID, {
+              command,
+              cwd,
+              sessionID: event.sessionID,
+            })
             await core.handle({
               kind: "tool",
               sessionID: event.sessionID,
@@ -302,7 +337,13 @@ export function createV1Plugin(): Plugin {
               paths: pathsFromArgs(args),
               input: args,
             })
-            await core.handle({ kind: "shell", sessionID: event.sessionID, callID: event.callID, command, cwd })
+            await core.handle({
+              kind: "shell",
+              sessionID: event.sessionID,
+              callID: event.callID,
+              command,
+              cwd,
+            })
             return
           }
           await core.handle({

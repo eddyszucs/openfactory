@@ -13,12 +13,19 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:watch": "vitest",
     "build": "tsc -p tsconfig.json && node scripts/build-claude-plugin.mjs",
     "build:claude": "node scripts/build-claude-plugin.mjs",
-    "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
     "prepublishOnly": "npm run build",
     "check:factories": "node dist/cli.js check factories",
+    "check:docs": "node scripts/check-docs.mjs",
+    "test:pack": "node scripts/verify-package.mjs",
+    "verify": "npm run typecheck && npm run typecheck:tests && npm run lint && npm test && npm run build && npm run test:pack && npm run check:factories && npm run check:docs",
     "test:live": "node tests/live/acceptance.mjs",
     "test:live:smoke": "node tests/live/smoke.mjs",
     "test:codex:mock": "node tests/live/codex-mock.mjs",
@@ -53,8 +60,11 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "22.20.8",
     "@types/picomatch": "4.0.3",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "^4.11.0",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },

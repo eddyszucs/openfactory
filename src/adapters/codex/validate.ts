@@ -36,17 +36,23 @@ export function validateHookPayload(
   const sessionID = requireString(value, "session_id")
   if (!sessionID) return { error: "session_id is required" }
   if (!requireString(value, "cwd")) return { error: "cwd is required" }
-  if (value.transcript_path !== undefined && value.transcript_path !== null && typeof value.transcript_path !== "string") {
+  if (
+    value.transcript_path !== undefined &&
+    value.transcript_path !== null &&
+    typeof value.transcript_path !== "string"
+  ) {
     return { error: "transcript_path must be a string or null" }
   }
 
   const event = eventName.replace(/[^a-zA-Z0-9]/g, "").toLowerCase()
   switch (event) {
     case "sessionstart":
-      if (!SESSION_START_SOURCES.has(String(value.source))) return { error: "invalid SessionStart source" }
+      if (!SESSION_START_SOURCES.has(String(value.source)))
+        return { error: "invalid SessionStart source" }
       break
     case "sessionend":
-      if (value.reason !== undefined && typeof value.reason !== "string") return { error: "reason must be a string" }
+      if (value.reason !== undefined && typeof value.reason !== "string")
+        return { error: "reason must be a string" }
       break
     case "userpromptsubmit":
       if (typeof value.prompt !== "string") return { error: "prompt must be a string" }
@@ -60,13 +66,16 @@ export function validateHookPayload(
       if (event !== "permissionrequest" && !requireString(value, "tool_use_id")) {
         return { error: "tool_use_id is required" }
       }
-      if (event === "posttooluse" && !("tool_response" in value)) return { error: "tool_response is required" }
+      if (event === "posttooluse" && !("tool_response" in value))
+        return { error: "tool_response is required" }
       break
     case "stop":
     case "subagentstop":
-      if (typeof value.stop_hook_active !== "boolean") return { error: "stop_hook_active must be a boolean" }
+      if (typeof value.stop_hook_active !== "boolean")
+        return { error: "stop_hook_active must be a boolean" }
       if (!requireString(value, "turn_id")) return { error: "turn_id is required" }
-      if (event === "subagentstop" && !requireString(value, "agent_id")) return { error: "agent_id is required" }
+      if (event === "subagentstop" && !requireString(value, "agent_id"))
+        return { error: "agent_id is required" }
       break
     case "subagentstart":
       if (!requireString(value, "agent_id")) return { error: "agent_id is required" }
@@ -75,7 +84,8 @@ export function validateHookPayload(
       break
     case "precompact":
     case "postcompact":
-      if (!COMPACT_TRIGGERS.has(String(value.trigger))) return { error: "invalid compaction trigger" }
+      if (!COMPACT_TRIGGERS.has(String(value.trigger)))
+        return { error: "invalid compaction trigger" }
       if (!requireString(value, "turn_id")) return { error: "turn_id is required" }
       break
     case "interrupt":
@@ -85,7 +95,8 @@ export function validateHookPayload(
     case "postmodelrequest":
       if (!requireString(value, "request_id")) return { error: "request_id is required" }
       if (!requireString(value, "turn_id")) return { error: "turn_id is required" }
-      if (typeof value.attempt_number !== "number") return { error: "attempt_number must be a number" }
+      if (typeof value.attempt_number !== "number")
+        return { error: "attempt_number must be a number" }
       break
     default:
       break

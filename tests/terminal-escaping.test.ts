@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noControlCharactersInRegex: tests intentionally construct terminal control characters
 import { describe, expect, it } from "vitest"
 import type { CheckResult } from "../src/core/check.js"
 import { renderCheckResult } from "../src/core/check.js"

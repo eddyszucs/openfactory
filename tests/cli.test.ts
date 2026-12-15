@@ -77,7 +77,11 @@ describe("cli entrypoint", () => {
   it("exits 1 when the library has an error", async () => {
     const { root } = await workspace()
     try {
-      await writeRepoFactory(root, "coding", factoryText({ intent: '    intent:\n      - regex: "["\n' }))
+      await writeRepoFactory(
+        root,
+        "coding",
+        factoryText({ intent: '    intent:\n      - regex: "["\n' }),
+      )
       const library = path.join(root, ".agents", "factories")
       const result = await runCli(["node", "openfactories", "check", library])
       expect(result.exitCode).toBe(1)

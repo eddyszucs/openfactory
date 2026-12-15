@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 
@@ -14,8 +14,7 @@ function sourceFiles(directory: string): string[] {
 
 function isAllowedSpawnFile(relativePath: string): boolean {
   return (
-    relativePath === "src/core/shell/shell.ts" ||
-    relativePath.startsWith("src/adapters/hostkit/")
+    relativePath === "src/core/shell/shell.ts" || relativePath.startsWith("src/adapters/hostkit/")
   )
 }
 
@@ -31,7 +30,8 @@ describe("spawn invariant", () => {
       for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index]!
         const trimmed = line.trim()
-        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) continue
+        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*"))
+          continue
         if (/\bspawn\s*\(/.test(line)) {
           offenders.push(`${relativePath}:${index + 1}: ${trimmed}`)
         }

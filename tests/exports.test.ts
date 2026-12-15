@@ -76,7 +76,9 @@ describe("package and core exports", () => {
       "renderSteps",
     ]
     for (const name of expectedFunctions) {
-      expect(typeof (core as Record<string, unknown>)[name], `${name} should be exported`).toBe("function")
+      expect(typeof (core as Record<string, unknown>)[name], `${name} should be exported`).toBe(
+        "function",
+      )
     }
     expect(typeof core.TraceStore).toBe("function")
     expect(Array.isArray(core.ENVELOPE_LINES)).toBe(true)

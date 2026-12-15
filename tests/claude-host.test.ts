@@ -4,7 +4,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { startHostDaemon, type HostDaemon } from "../src/adapters/host/daemon.js"
+import { type HostDaemon, startHostDaemon } from "../src/adapters/host/daemon.js"
 import { MAX_BODY_BYTES } from "../src/adapters/host/protocol.js"
 import { createFileStorage } from "../src/adapters/host/storage.js"
 import { parseObserved } from "../src/adapters/host/validate.js"
@@ -30,7 +30,9 @@ async function workspace(): Promise<{ root: string; home: string; base: string }
   return { root, home, base }
 }
 
-async function daemonFor(factory = true): Promise<{ daemon: HostDaemon; root: string; home: string }> {
+async function daemonFor(
+  factory = true,
+): Promise<{ daemon: HostDaemon; root: string; home: string }> {
   const { root, home } = await workspace()
   if (factory) await writeGlobalFactory(home, "coding", explicitFactory())
   const daemon = await startHostDaemon({
@@ -61,7 +63,11 @@ async function post(
   return { status: response.status, json: await response.json() }
 }
 
-function rawRequest(port: number, payload: string, timeoutMs = 1000): Promise<{ data: string; timedOut: boolean }> {
+function rawRequest(
+  port: number,
+  payload: string,
+  timeoutMs = 1000,
+): Promise<{ data: string; timedOut: boolean }> {
   return new Promise((resolve) => {
     const socket = net.connect(port, "127.0.0.1")
     let data = ""
@@ -158,8 +164,19 @@ describe("Claude host daemon", () => {
     })
     expect(injection.json.injection.activeFactoryIDs).toContain("coding")
     expect(daemon.core.getLedger("s1")).toBeDefined()
-    const projectHash = createHash("sha256").update(canonicalKey(root), "utf8").digest("hex").slice(0, 16)
-    const ledgerFile = path.join(home, ".config", "openfactories", "host", projectHash, "ledger", "s1.json")
+    const projectHash = createHash("sha256")
+      .update(canonicalKey(root), "utf8")
+      .digest("hex")
+      .slice(0, 16)
+    const ledgerFile = path.join(
+      home,
+      ".config",
+      "openfactories",
+      "host",
+      projectHash,
+      "ledger",
+      "s1.json",
+    )
     await expect(fs.access(ledgerFile)).resolves.toBeUndefined()
 
     const end = await post(daemon, "/session-end", { sessionID: "s1" })
@@ -260,33 +277,35 @@ describe("Claude host daemon", () => {
     let timer: NodeJS.Timeout | undefined
     try {
       const started = Date.now()
-      const response = await new Promise<{ data: string; closed: boolean; timedOut: boolean }>((resolve) => {
-        const s = net.connect(daemon.port, "127.0.0.1")
-        socket = s
-        let data = ""
-        let settled = false
-        const finish = (closed: boolean, timedOut: boolean): void => {
-          if (settled) return
-          settled = true
-          if (timer) clearTimeout(timer)
-          timer = undefined
-          s.destroy()
-          resolve({ data, closed, timedOut })
-        }
-        timer = setTimeout(() => finish(false, true), 2_000)
-        s.setEncoding("utf8")
-        s.on("connect", () => {
-          s.write(header)
-          s.write("x".repeat(MAX_BODY_BYTES + 1))
-          // Deliberately keep the stream open without sending the rest of the body.
-        })
-        s.on("data", (chunk: string) => {
-          data += chunk
-        })
-        s.on("end", () => finish(true, false))
-        s.on("close", () => finish(true, false))
-        s.on("error", () => finish(true, false))
-      })
+      const response = await new Promise<{ data: string; closed: boolean; timedOut: boolean }>(
+        (resolve) => {
+          const s = net.connect(daemon.port, "127.0.0.1")
+          socket = s
+          let data = ""
+          let settled = false
+          const finish = (closed: boolean, timedOut: boolean): void => {
+            if (settled) return
+            settled = true
+            if (timer) clearTimeout(timer)
+            timer = undefined
+            s.destroy()
+            resolve({ data, closed, timedOut })
+          }
+          timer = setTimeout(() => finish(false, true), 2_000)
+          s.setEncoding("utf8")
+          s.on("connect", () => {
+            s.write(header)
+            s.write("x".repeat(MAX_BODY_BYTES + 1))
+            // Deliberately keep the stream open without sending the rest of the body.
+          })
+          s.on("data", (chunk: string) => {
+            data += chunk
+          })
+          s.on("end", () => finish(true, false))
+          s.on("close", () => finish(true, false))
+          s.on("error", () => finish(true, false))
+        },
+      )
       const elapsed = Date.now() - started
       expect(response.timedOut).toBe(false)
       expect(elapsed).toBeLessThan(2_000)
@@ -299,10 +318,20 @@ describe("Claude host daemon", () => {
 
   it("validates an observed event before it reaches the core", async () => {
     const { daemon } = await daemonFor()
-    const bad = await post(daemon, "/event", { kind: "prompt", sessionID: "s1", text: "hi", origin: "nobody" })
+    const bad = await post(daemon, "/event", {
+      kind: "prompt",
+      sessionID: "s1",
+      text: "hi",
+      origin: "nobody",
+    })
     expect(bad.status).toBe(400)
 
-    const good = await post(daemon, "/event", { kind: "prompt", sessionID: "s1", text: "hi", origin: "user" })
+    const good = await post(daemon, "/event", {
+      kind: "prompt",
+      sessionID: "s1",
+      text: "hi",
+      origin: "user",
+    })
     expect(good.status).toBe(200)
   })
 
@@ -322,15 +351,26 @@ describe("Claude host daemon", () => {
 
     const second = await workspace()
     await writeGlobalFactory(second.home, "coding", explicitFactory())
-    const plain = await startHostDaemon({ root: second.root, home: second.home, token: "plain-token", port: 0 })
+    const plain = await startHostDaemon({
+      root: second.root,
+      home: second.home,
+      token: "plain-token",
+      port: 0,
+    })
     cleanup.push(async () => plain.close())
-    await expect(fs.access(path.join(second.root, ".claude", "skills", "coding", "SKILL.md"))).rejects.toThrow()
+    await expect(
+      fs.access(path.join(second.root, ".claude", "skills", "coding", "SKILL.md")),
+    ).rejects.toThrow()
   })
 
   it("writes discovery data and removes it on close", async () => {
     const { daemon, root } = await daemonFor()
     const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
-    const value = JSON.parse(await fs.readFile(discovery, "utf8")) as { port: number; token: string; pid: number }
+    const value = JSON.parse(await fs.readFile(discovery, "utf8")) as {
+      port: number
+      token: string
+      pid: number
+    }
     expect(value.port).toBe(daemon.port)
     expect(value.token).toBe(daemon.token)
     expect(value.pid).toBeGreaterThan(0)
@@ -339,38 +379,34 @@ describe("Claude host daemon", () => {
     await expect(fs.access(discovery)).rejects.toThrow()
   })
 
-  it(
-    "resolves close with a stuck socket and removes discovery",
-    async () => {
-      const { daemon, root } = await daemonFor()
-      const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
-      let socket: net.Socket | undefined
-      cleanup.push(async () => {
-        socket?.destroy()
-      })
-      try {
-        socket = await new Promise<net.Socket>((resolve, reject) => {
-          const s = net.connect(daemon.port, "127.0.0.1", () => {
-            s.write(
-              "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer test-token\r\n" +
-                "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"partial\":",
-            )
-            resolve(s)
-          })
-          s.once("error", reject)
+  it("resolves close with a stuck socket and removes discovery", async () => {
+    const { daemon, root } = await daemonFor()
+    const discovery = path.join(root, ".claude", "openfactories", "daemon.json")
+    let socket: net.Socket | undefined
+    cleanup.push(async () => {
+      socket?.destroy()
+    })
+    try {
+      socket = await new Promise<net.Socket>((resolve, reject) => {
+        const s = net.connect(daemon.port, "127.0.0.1", () => {
+          s.write(
+            "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer test-token\r\n" +
+              'Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{"partial":',
+          )
+          resolve(s)
         })
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        s.once("error", reject)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
 
-        const started = Date.now()
-        await daemon.close()
-        expect(Date.now() - started).toBeLessThan(4_000)
-        await expect(fs.access(discovery)).rejects.toThrow()
-      } finally {
-        socket?.destroy()
-      }
-    },
-    5_000,
-  )
+      const started = Date.now()
+      await daemon.close()
+      expect(Date.now() - started).toBeLessThan(4_000)
+      await expect(fs.access(discovery)).rejects.toThrow()
+    } finally {
+      socket?.destroy()
+    }
+  }, 5_000)
 })
 
 describe("Claude host storage", () => {
@@ -388,7 +424,10 @@ describe("Claude host storage", () => {
     expect(first.next).toBe("ledger/b")
 
     const second = await storage.scan!({ prefix: "ledger/", limit: 10, after: first.next })
-    expect(second.entries.map((entry) => entry.key)).toEqual(["ledger/c", "ledger/parent#agent:child"])
+    expect(second.entries.map((entry) => entry.key)).toEqual([
+      "ledger/c",
+      "ledger/parent#agent:child",
+    ])
     expect(second.entries[1]?.value).toEqual({ value: "child" })
     expect(second.next).toBeUndefined()
 
@@ -402,10 +441,12 @@ describe("Claude host storage", () => {
 
 describe("Claude host event validation", () => {
   it("rejects malformed events and strips unknown fields", () => {
-    expect(parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "other" })).toHaveProperty("error")
-    expect(parseObserved({ kind: "tool", sessionID: "s1", callID: "c", tool: "Read", phase: "later" })).toHaveProperty(
-      "error",
-    )
+    expect(
+      parseObserved({ kind: "prompt", sessionID: "s1", text: "hi", origin: "other" }),
+    ).toHaveProperty("error")
+    expect(
+      parseObserved({ kind: "tool", sessionID: "s1", callID: "c", tool: "Read", phase: "later" }),
+    ).toHaveProperty("error")
     const parsed = parseObserved({
       kind: "tool",
       sessionID: "s1",

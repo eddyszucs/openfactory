@@ -1,5 +1,5 @@
-import type { CoreHost, Run, SessionLedger, TriggerMode } from "./types.js"
 import { migrateLedger, missingClosing } from "./ledger/ledger.js"
+import type { CoreHost, Run, SessionLedger, TriggerMode } from "./types.js"
 
 /**
  * Read every persisted ledger, with the in-memory copies taking precedence over
@@ -145,10 +145,24 @@ function ratio(value: number, total: number): string {
 }
 
 function outcomeSummary(group: FactoryReportGroup): string {
-  const order = ["complete", "incomplete", "superseded", "abandoned", "interrupted", "pending", "active", "paused"]
-  const keys = [...new Set([...order, ...Object.keys(group.outcomes)])].filter((key) => group.outcomes[key])
+  const order = [
+    "complete",
+    "incomplete",
+    "superseded",
+    "abandoned",
+    "interrupted",
+    "pending",
+    "active",
+    "paused",
+  ]
+  const keys = [...new Set([...order, ...Object.keys(group.outcomes)])].filter(
+    (key) => group.outcomes[key],
+  )
   return keys
-    .map((key) => `${key} ${group.outcomes[key]}${group.closed > 0 && key !== "pending" && key !== "active" && key !== "paused" ? ` (${percent(group.outcomes[key]!, group.closed)})` : ""}`)
+    .map(
+      (key) =>
+        `${key} ${group.outcomes[key]}${group.closed > 0 && key !== "pending" && key !== "active" && key !== "paused" ? ` (${percent(group.outcomes[key]!, group.closed)})` : ""}`,
+    )
     .join(", ")
 }
 
@@ -158,7 +172,10 @@ export function renderReport(report: FactoryReport, json = false): string {
     `Openfactories report: ${report.sessions} session${report.sessions === 1 ? "" : "s"}, ${report.runs} factory run${report.runs === 1 ? "" : "s"}`,
   ]
   if (report.groups.length === 0) {
-    lines.push("", "No persisted ledgers found under ledger/. Run a factory for a turn, then try again.")
+    lines.push(
+      "",
+      "No persisted ledgers found under ledger/. Run a factory for a turn, then try again.",
+    )
     return lines.join("\n")
   }
   for (const group of report.groups) {
@@ -186,7 +203,9 @@ export function renderReport(report: FactoryReport, json = false): string {
       `  closing evidence: observed ${evidence.observed}, attested ${evidence.attested}, skipped ${evidence.skipped}, unrecorded ${evidence.unrecorded} (${attestShare} attested of observed+attested)`,
     )
     if (evidence.observed === 0 && evidence.attested > 0) {
-      lines.push("  honesty: every recorded closing step was attested; this factory checks nothing by itself")
+      lines.push(
+        "  honesty: every recorded closing step was attested; this factory checks nothing by itself",
+      )
     }
   }
   lines.push(

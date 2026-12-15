@@ -6,11 +6,18 @@ import ts from "typescript"
 const root = fileURLToPath(new URL("..", import.meta.url))
 
 export const coreTypesPath = path.join(root, "src", "core", "types.ts")
-export const generatedEventsPath = path.join(root, "src", "adapters", "claude", "events.generated.ts")
+export const generatedEventsPath = path.join(
+  root,
+  "src",
+  "adapters",
+  "claude",
+  "events.generated.ts",
+)
 export const generatedEventsRelative = path.relative(root, generatedEventsPath).replace(/\\/g, "/")
 
 function propertyName(name, source) {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))
+    return name.text
   return name.getText(source)
 }
 
@@ -141,7 +148,10 @@ export async function writeGeneratedEvents() {
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : ""
-if (invokedPath && pathToFileURL(invokedPath).href.toLowerCase() === import.meta.url.toLowerCase()) {
+if (
+  invokedPath &&
+  pathToFileURL(invokedPath).href.toLowerCase() === import.meta.url.toLowerCase()
+) {
   const target = await writeGeneratedEvents()
   console.log(`wrote ${path.relative(root, target).replace(/\\/g, "/")}`)
 }

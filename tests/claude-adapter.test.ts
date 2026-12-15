@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest"
 import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { describe, expect, it } from "vitest"
 import { register, type Transport } from "../src/adapters/claude/register.js"
 import { startHostDaemon } from "../src/adapters/host/daemon.js"
 import { explicitFactory, writeGlobalFactory } from "./helpers.js"
@@ -20,7 +20,8 @@ function registerFake() {
     const matcher = typeof matcherOrHook === "function" ? undefined : matcherOrHook
     const hook = typeof matcherOrHook === "function" ? matcherOrHook : maybeHook
     registrations.push({ event, matcher, hook })
-    return { catch: () => undefined }
+    const registration = { catch: (_handler: unknown) => registration }
+    return registration
   }
   const find = (event: string, value: Record<string, unknown> = {}): Hook => {
     const found = registrations.find((registration) => {
@@ -47,7 +48,7 @@ function fakeDollar(sessionID: string, root: string) {
   const commands: { name: string; description?: string }[] = []
   let askIndex = 0
   const answers: string[] = []
-  let submitResult: unknown = undefined
+  let submitResult: unknown
 
   const dollar: any = {
     prompts,
@@ -75,7 +76,7 @@ function fakeDollar(sessionID: string, root: string) {
       },
     },
     tool: {
-      register: async (spec: { name: string }) => {
+      register: async (spec: { name: string; inputSchema: unknown }) => {
         tools.push(spec)
         return { dispose: async () => undefined }
       },
@@ -133,7 +134,11 @@ function fakeTransport(handler: (call: Call) => any = () => ({})) {
   return { transport, calls }
 }
 
-function createAdapter(options: { transport: Transport; root?: string; options?: Record<string, unknown> }) {
+function createAdapter(options: {
+  transport: Transport
+  root?: string
+  options?: Record<string, unknown>
+}) {
   const fake = registerFake()
   register(fake.on, { transport: options.transport, ...(options.options ?? {}) })
   const root = options.root ?? "C:/repo"
@@ -181,8 +186,16 @@ describe("Claude Code mod", () => {
       { text: "from the plugin", origin: { kind: "plugin", name: "openfactories" } },
       async (event: unknown) => event,
     )
-    expect(eventCalls[0]?.body).toMatchObject({ kind: "prompt", text: "fix the bug", origin: "user" })
-    expect(eventCalls[1]?.body).toMatchObject({ kind: "prompt", text: "from the plugin", origin: "plugin" })
+    expect(eventCalls[0]?.body).toMatchObject({
+      kind: "prompt",
+      text: "fix the bug",
+      origin: "user",
+    })
+    expect(eventCalls[1]?.body).toMatchObject({
+      kind: "prompt",
+      text: "from the plugin",
+      origin: "plugin",
+    })
   })
 
   it("maps tool before and after to tool, shell and result evidence, including children", async () => {
@@ -196,7 +209,12 @@ describe("Claude Code mod", () => {
     )
     expect(result).toEqual({ text: "all tests passed", result: { exitCode: 0 } })
 
-    expect(calls.map((call) => call.body.kind).filter(Boolean)).toEqual(["tool", "shell", "tool", "result"])
+    expect(calls.map((call) => call.body.kind).filter(Boolean)).toEqual([
+      "tool",
+      "shell",
+      "tool",
+      "result",
+    ])
     expect(calls[0]?.body).toMatchObject({
       kind: "tool",
       sessionID: "session-1",
@@ -221,7 +239,10 @@ describe("Claude Code mod", () => {
     const { transport, calls } = fakeTransport((call) => {
       if (call.path === "/tool/factory_step") return { ok: true, content: "Recorded step 1" }
       if (call.path === "/inject") {
-        return { ok: true, injection: { text: '<factory id="coding">steps</factory>', activeFactoryIDs: ["coding"] } }
+        return {
+          ok: true,
+          injection: { text: '<factory id="coding">steps</factory>', activeFactoryIDs: ["coding"] },
+        }
       }
       return { ok: true }
     })
@@ -259,11 +280,9 @@ describe("Claude Code mod", () => {
     })
     const { find, $ } = createAdapter({ transport })
 
-    const composed = await find("prompt.compose")(
-      $,
-      {},
-      async () => ({ sections: [{ id: "intro", text: "base", scope: "shared" }] }),
-    )
+    const composed = await find("prompt.compose")($, {}, async () => ({
+      sections: [{ id: "intro", text: "base", scope: "shared" }],
+    }))
     expect(composed.sections).toEqual([
       { id: "intro", text: "base", scope: "shared" },
       { id: "openfactories:playbook", text: "first block", scope: "session" },
@@ -317,11 +336,9 @@ describe("Claude Code mod", () => {
 
     calls.length = 0
     $.prompts.length = 0
-    await find("turn.complete")(
-      $,
-      { reason: "aborted", isAborted: true },
-      async () => ({ text: "stopped" }),
-    )
+    await find("turn.complete")($, { reason: "aborted", isAborted: true }, async () => ({
+      text: "stopped",
+    }))
     expect(calls.map((call) => call.path)).toEqual(["/event"])
     expect(calls[0]?.body).toMatchObject({ kind: "turn", outcome: "interrupted" })
     expect($.prompts).toHaveLength(0)
@@ -342,7 +359,10 @@ describe("Claude Code mod", () => {
     ]
     const { transport } = fakeTransport((call) => {
       if (call.path === "/command") {
-        return { ok: true, result: { prompt: "Interview the user.", form: { title: "New factory", fields } } }
+        return {
+          ok: true,
+          result: { prompt: "Interview the user.", form: { title: "New factory", fields } },
+        }
       }
       return { ok: true }
     })
@@ -360,7 +380,10 @@ describe("Claude Code mod", () => {
 
     const unavailable = fakeTransport((call) => {
       if (call.path === "/command") {
-        return { ok: true, result: { prompt: "Interview the user.", form: { title: "New factory", fields } } }
+        return {
+          ok: true,
+          result: { prompt: "Interview the user.", form: { title: "New factory", fields } },
+        }
       }
       return { ok: true }
     })
@@ -399,17 +422,16 @@ describe("Claude Code mod", () => {
 
   it("skips injection while a subagent turn is running", async () => {
     const { transport, calls } = fakeTransport((call) => {
-      if (call.path === "/inject") return { ok: true, injection: { text: "block", activeFactoryIDs: ["coding"] } }
+      if (call.path === "/inject")
+        return { ok: true, injection: { text: "block", activeFactoryIDs: ["coding"] } }
       return { ok: true }
     })
     const { find, $ } = createAdapter({ transport })
 
     await find("turn.start")($, { agentId: "agent-1" }, async (event: unknown) => event)
-    const composed = await find("prompt.compose")(
-      $,
-      {},
-      async () => ({ sections: [{ id: "intro", text: "base", scope: "shared" }] }),
-    )
+    const composed = await find("prompt.compose")($, {}, async () => ({
+      sections: [{ id: "intro", text: "base", scope: "shared" }],
+    }))
     expect(composed.sections).toEqual([{ id: "intro", text: "base", scope: "shared" }])
     expect(calls.some((call) => call.path === "/inject")).toBe(false)
   })
@@ -452,7 +474,10 @@ describe("Claude Code mod", () => {
   it("adds the first-message context only when the fallback is enabled", async () => {
     const { transport, calls } = fakeTransport((call) => {
       if (call.path === "/inject") {
-        return { ok: true, injection: { text: "<factory id=\"coding\">", activeFactoryIDs: ["coding"] } }
+        return {
+          ok: true,
+          injection: { text: '<factory id="coding">', activeFactoryIDs: ["coding"] },
+        }
       }
       return { ok: true }
     })
@@ -488,7 +513,11 @@ describe("Claude Code mod", () => {
     const { find, $ } = createAdapter({ transport, options: { perRequestInjection: true } })
     const next = async (event: any) => event
     next.origin = { plugin: "engine", tier: "core" }
-    const body = JSON.stringify({ model: "x", system: [{ type: "text", text: "base" }], messages: [] })
+    const body = JSON.stringify({
+      model: "x",
+      system: [{ type: "text", text: "base" }],
+      messages: [],
+    })
 
     const changed = await find("http.fetch")($, { init: { body } }, next)
     const parsed = JSON.parse(changed.init.body)
@@ -498,11 +527,9 @@ describe("Claude Code mod", () => {
     ])
     expect(changed.init.compress).toBeUndefined()
 
-    const compose = await find("prompt.compose")(
-      $,
-      {},
-      async () => ({ sections: [{ id: "intro", text: "base", scope: "shared" }] }),
-    )
+    const compose = await find("prompt.compose")($, {}, async () => ({
+      sections: [{ id: "intro", text: "base", scope: "shared" }],
+    }))
     expect(compose.sections).toEqual([{ id: "intro", text: "base", scope: "shared" }])
   })
 
@@ -530,7 +557,11 @@ describe("Claude Code mod", () => {
     await fake.find("session.start")($, { cwd: root }, async (event: unknown) => event)
     expect($.commands[0]?.immediate).toBe(true)
 
-    await fake.find("prompt.submit")($, { text: "hello", origin: { kind: "composer" } }, async (event: unknown) => event)
+    await fake.find("prompt.submit")(
+      $,
+      { text: "hello", origin: { kind: "composer" } },
+      async (event: unknown) => event,
+    )
     expect(launches).toHaveLength(1)
     const argv = launches[0].argv as string[]
     expect(argv).toContain("--detach")
@@ -564,12 +595,21 @@ describe("Claude Code mod", () => {
     $.http.fetch = async (url: string, init: any = {}) => {
       requests.push({ url, init })
       if (url.endsWith("/health")) {
-        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+        return {
+          status: 200,
+          ok: true,
+          text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`,
+          headers: {},
+        }
       }
       return { status: 200, ok: true, text: '{"ok":true}', headers: {} }
     }
 
-    await fake.find("prompt.submit")($, { text: "hello", origin: { kind: "composer" } }, async (event: unknown) => event)
+    await fake.find("prompt.submit")(
+      $,
+      { text: "hello", origin: { kind: "composer" } },
+      async (event: unknown) => event,
+    )
     expect(launches).toHaveLength(1)
     const argv = launches[0]!.argv
     const tokenIndex = argv.indexOf("--token")
@@ -593,7 +633,13 @@ describe("Claude Code mod", () => {
     await fs.mkdir(root, { recursive: true })
     await fs.mkdir(home, { recursive: true })
     await writeGlobalFactory(home, "coding", explicitFactory())
-    const daemon = await startHostDaemon({ root, home, token: "transport-token", port: 0, version: "test" })
+    const daemon = await startHostDaemon({
+      root,
+      home,
+      token: "transport-token",
+      port: 0,
+      version: "test",
+    })
     try {
       const fake = registerFake()
       register(fake.on)
@@ -654,7 +700,12 @@ describe("Claude Code mod", () => {
     let eventPosts = 0
     $.http.fetch = async (url: string) => {
       if (url.endsWith("/health")) {
-        return { status: 200, ok: true, text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`, headers: {} }
+        return {
+          status: 200,
+          ok: true,
+          text: `{"ok":true,"projects":[${JSON.stringify(root)}]}`,
+          headers: {},
+        }
       }
       if (throwNextEvent) {
         throwNextEvent = false
@@ -665,7 +716,11 @@ describe("Claude Code mod", () => {
     }
 
     const submit = (text: string) =>
-      fake.find("prompt.submit")($, { text, origin: { kind: "composer" } }, async (event: unknown) => event)
+      fake.find("prompt.submit")(
+        $,
+        { text, origin: { kind: "composer" } },
+        async (event: unknown) => event,
+      )
 
     await submit("one")
     await submit("two")
@@ -696,7 +751,7 @@ describe("Claude Code mod", () => {
     const hook = find("tool.call")
     const event = { tool: "Write", tool_use_id: "call-fail", file_path: "src/a.ts" }
     let nextCalls = 0
-    const next = async () => {
+    const next = async (_event?: unknown) => {
       nextCalls += 1
       throw new Error("tool exploded")
     }
@@ -738,7 +793,7 @@ describe("Claude Code mod", () => {
     const { find, $ } = createAdapter({ transport })
     const hook = find("tool.check")
     let nextCalls = 0
-    const next = async () => {
+    const next = async (_event?: unknown) => {
       nextCalls += 1
       throw new Error("check exploded")
     }
@@ -823,7 +878,11 @@ describe("Claude Code mod", () => {
       return event
     }
     await expect(
-      find("command.run", { command: "factory" })($, { command: "factory", args: "status" }, commandNext),
+      find("command.run", { command: "factory" })(
+        $,
+        { command: "factory", args: "status" },
+        commandNext,
+      ),
     ).resolves.toEqual({ text: "Openfactories command failed." })
     expect(commandNextCalls).toBe(0)
 
@@ -922,7 +981,12 @@ describe("Claude Code mod", () => {
       throw new Error("session lookup failed")
     }
     const hook = find("tool.call", { tool: "mcp__openfactories__factory_step" })
-    const event = { tool: "mcp__openfactories__factory_step", factory: "coding", step: 1, status: "done" }
+    const event = {
+      tool: "mcp__openfactories__factory_step",
+      factory: "coding",
+      step: 1,
+      status: "done",
+    }
 
     let denialNextCalls = 0
     const denialNext = async (input: unknown) => {

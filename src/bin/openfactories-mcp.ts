@@ -1,17 +1,13 @@
 #!/usr/bin/env node
 import path from "node:path"
-import { scrubEnvironment, startCodexDaemon, type CodexDaemon } from "../adapters/codex/daemon.js"
+import { type CodexDaemon, scrubEnvironment, startCodexDaemon } from "../adapters/codex/daemon.js"
 import {
   acquireDaemonLock,
   ensureDaemon,
   releaseDaemonLock,
   resolveDataDirectory,
 } from "../adapters/codex/discovery.js"
-import {
-  createDaemonToolCaller,
-  runMcpServer,
-  type McpToolCaller,
-} from "../adapters/codex/mcp.js"
+import { createDaemonToolCaller, type McpToolCaller, runMcpServer } from "../adapters/codex/mcp.js"
 
 function option(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(`--${name}`)

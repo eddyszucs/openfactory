@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
+import { redact, redactSecrets } from "../src/core/redact.js"
 import {
   buildCommandLine,
   runCommand,
@@ -9,12 +10,13 @@ import {
   safeEnvironment,
   shellQuote,
 } from "../src/core/shell/shell.js"
-import { redact, redactSecrets } from "../src/core/redact.js"
 import { TraceStore } from "../src/core/trace/trace.js"
 
 describe("shell module", () => {
   it("builds a cmd.exe command line that keeps the command together", () => {
-    const line = buildCommandLine('echo hello > "C:\\tmp\\a b.txt"', "win32", { COMSPEC: "cmd.exe" })
+    const line = buildCommandLine('echo hello > "C:\\tmp\\a b.txt"', "win32", {
+      COMSPEC: "cmd.exe",
+    })
     expect(line.file).toBe("cmd.exe")
     expect(line.args).toEqual(["/d", "/s", "/c", `"echo hello > "C:\\tmp\\a b.txt""`])
     expect(line.windowsVerbatimArguments).toBe(true)

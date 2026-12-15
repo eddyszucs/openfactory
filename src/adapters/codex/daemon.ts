@@ -10,25 +10,25 @@ import type { CoreHost, Observed } from "../../core/types.js"
 import { scrubCredentialEnvironment } from "../hostkit/env.js"
 import { CODEX_TOOLS, CodexAdapter } from "./adapter.js"
 import {
+  type Discovery,
   isHealthy,
   readDiscovery,
   removeDiscovery,
   resolveDataDirectory,
   VERSION,
   writeDiscovery,
-  type Discovery,
 } from "./discovery.js"
 import { syncFactorySkills } from "./skills.js"
-import { ensureStateDirectory, FileStorage } from "./storage.js"
-import { parseObserved, validateHookPayload } from "./validate.js"
 import {
+  type CodexState,
   childParentID,
   createCodexState,
   isChildWindowOpen,
   rememberText,
   sessionFor,
-  type CodexState,
 } from "./state.js"
+import { ensureStateDirectory, FileStorage } from "./storage.js"
+import { parseObserved, validateHookPayload } from "./validate.js"
 
 export interface CodexDaemonOptions {
   projectDirectory: string
@@ -241,7 +241,11 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
     }
   }
 
-  const log = (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown): void => {
+  const log = (
+    level: "debug" | "info" | "warn" | "error",
+    message: string,
+    fields?: unknown,
+  ): void => {
     if (level === "debug" && !debug) return
     if (options.logger) {
       options.logger(level, message, fields)
@@ -407,7 +411,10 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
           })
           send(response, 200, result)
         } catch (error) {
-          send(response, 500, { content: `openfactories tool failed: ${String(error)}`, isError: true })
+          send(response, 500, {
+            content: `openfactories tool failed: ${String(error)}`,
+            isError: true,
+          })
         }
         return
       }
@@ -426,7 +433,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "inject" && segments.length === 1) {
         const body = await readBody(request)
-        const sessionID = isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
+        const sessionID =
+          isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
         if (!sessionID) {
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
@@ -457,7 +465,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "turn-end" && segments.length === 1) {
         const body = await readBody(request)
-        const sessionID = isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
+        const sessionID =
+          isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
         if (!sessionID) {
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
@@ -469,7 +478,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "compaction" && segments.length === 1) {
         const body = await readBody(request)
-        const sessionID = isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
+        const sessionID =
+          isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
         if (!sessionID) {
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
@@ -495,7 +505,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
 
       if (request.method === "POST" && segments[0] === "forget" && segments.length === 1) {
         const body = await readBody(request)
-        const sessionID = isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
+        const sessionID =
+          isRecord(body) && typeof body.sessionID === "string" ? body.sessionID : undefined
         if (!sessionID) {
           send(response, 400, { ok: false, error: "sessionID is required" })
           return
@@ -565,13 +576,16 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
     options.onIdleShutdown?.()
   }
 
-  idleTimer = setInterval(() => {
-    if (closing) return
-    if (Date.now() - lastActivity >= idleTimeoutMs) {
-      log("info", "idle timeout; shutting the daemon down")
-      void shutdown()
-    }
-  }, Math.max(5_000, Math.min(30_000, Math.floor(idleTimeoutMs / 2))))
+  idleTimer = setInterval(
+    () => {
+      if (closing) return
+      if (Date.now() - lastActivity >= idleTimeoutMs) {
+        log("info", "idle timeout; shutting the daemon down")
+        void shutdown()
+      }
+    },
+    Math.max(5_000, Math.min(30_000, Math.floor(idleTimeoutMs / 2))),
+  )
   idleTimer.unref?.()
 
   log("info", "daemon listening", { project, dataDirectory, port: boundPort })

@@ -23,7 +23,10 @@ function ledgerEpoch(ledger: SessionLedger | undefined): unknown {
   return (ledger as unknown as { epoch?: unknown } | undefined)?.epoch
 }
 
-function storedLedger(host: { storageMap: Map<string, unknown> }, sessionID: string): Record<string, unknown> | undefined {
+function storedLedger(
+  host: { storageMap: Map<string, unknown> },
+  sessionID: string,
+): Record<string, unknown> | undefined {
   return host.storageMap.get(`ledger/${sessionID}`) as Record<string, unknown> | undefined
 }
 
@@ -108,9 +111,10 @@ describe("session epoch ledger handling", () => {
     try {
       await writeGlobalFactory(home, "coding", explicitFactory())
       await core.command("coding", "s1")
-      const legacy = JSON.parse(
-        JSON.stringify(host.storageMap.get("ledger/s1")),
-      ) as Record<string, unknown>
+      const legacy = JSON.parse(JSON.stringify(host.storageMap.get("ledger/s1"))) as Record<
+        string,
+        unknown
+      >
       delete legacy.epoch
       host.storageMap.set("ledger/s1", legacy)
       expect(storedLedger(host, "s1")?.epoch).toBeUndefined()

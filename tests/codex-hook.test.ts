@@ -76,6 +76,7 @@ describe("Codex hook client", () => {
       })
       expect(result.stdout).toBe("{}")
       expect(starting).toBeDefined()
+      if (!starting) throw new Error("expected a daemon launch")
       daemon = await starting
       expect(daemon.discovery.port).toBeGreaterThan(0)
     } finally {
@@ -103,7 +104,11 @@ describe("Codex hook client", () => {
       logger: () => undefined,
     })
     try {
-      const load = await daemon.adapter.handleTool("factory_command", { args: "coding" }, { session: "s1" })
+      const load = await daemon.adapter.handleTool(
+        "factory_command",
+        { args: "coding" },
+        { session: "s1" },
+      )
       expect(load.isError).not.toBe(true)
 
       const prompt = await runHookClient({

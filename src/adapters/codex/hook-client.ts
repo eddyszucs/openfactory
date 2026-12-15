@@ -1,11 +1,6 @@
 import type { ChildProcess } from "node:child_process"
 import path from "node:path"
-import {
-  ensureDaemon,
-  requestJson,
-  resolveDataDirectory,
-  type Discovery,
-} from "./discovery.js"
+import { type Discovery, ensureDaemon, requestJson, resolveDataDirectory } from "./discovery.js"
 
 export interface HookClientOptions {
   event: string
@@ -78,7 +73,7 @@ export async function runHookClient(options: HookClientOptions): Promise<HookCli
   const projectDirectory = path.resolve(
     typeof payload.cwd === "string" && payload.cwd.trim() !== ""
       ? payload.cwd
-      : options.cwd ?? process.cwd(),
+      : (options.cwd ?? process.cwd()),
   )
   const dataDirectory = resolveDataDirectory(projectDirectory, env)
   const timeoutMs = options.timeoutMs ?? (noSpawn ? 2_000 : 20_000)
@@ -93,7 +88,8 @@ export async function runHookClient(options: HookClientOptions): Promise<HookCli
       spawnDaemon: options.spawnDaemon,
     })
     if (!discovery) {
-      if (debugEnabled(env)) process.stderr.write("[openfactories:codex] no daemon; hook output is empty\n")
+      if (debugEnabled(env))
+        process.stderr.write("[openfactories:codex] no daemon; hook output is empty\n")
       return { status: 0, stdout: "{}" }
     }
     const output = await postHook(discovery, options.event, payload, timeoutMs)

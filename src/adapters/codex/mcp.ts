@@ -3,8 +3,8 @@ import path from "node:path"
 import readline from "node:readline"
 import type { Readable, Writable } from "node:stream"
 import type { FormField } from "../../core/types.js"
-import { ensureDaemon, requestJson, resolveDataDirectory, VERSION } from "./discovery.js"
 import { CODEX_TOOLS, type CodexTool, type ToolResult } from "./adapter.js"
+import { ensureDaemon, requestJson, resolveDataDirectory, VERSION } from "./discovery.js"
 
 export interface McpToolDefinition {
   name: string
@@ -37,7 +37,10 @@ const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> =
     inputSchema: {
       type: "object",
       properties: {
-        factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+        factory: {
+          type: "string",
+          description: "Factory id. Required when more than one factory is active.",
+        },
         step: { type: "number", description: "Step number from the playbook." },
         status: { type: "string", enum: ["done", "attested", "blocked"] },
         note: { type: "string", description: "Evidence, or the reason for a blocked step." },
@@ -54,7 +57,10 @@ const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> =
     inputSchema: {
       type: "object",
       properties: {
-        factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+        factory: {
+          type: "string",
+          description: "Factory id. Required when more than one factory is active.",
+        },
         session: SESSION_PROPERTY,
       },
       additionalProperties: false,
@@ -67,7 +73,10 @@ const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> =
     inputSchema: {
       type: "object",
       properties: {
-        factory: { type: "string", description: "Factory id. Required when more than one factory is active." },
+        factory: {
+          type: "string",
+          description: "Factory id. Required when more than one factory is active.",
+        },
         session: SESSION_PROPERTY,
       },
       additionalProperties: false,
@@ -83,7 +92,8 @@ const MCP_TOOL_DEFINITIONS: Record<CodexTool, Omit<McpToolDefinition, "name">> =
       properties: {
         args: {
           type: "string",
-          description: "The command arguments, for example the factory id or 'report'. Do not include the leading /factory.",
+          description:
+            "The command arguments, for example the factory id or 'report'. Do not include the leading /factory.",
         },
         session: SESSION_PROPERTY,
       },
@@ -146,7 +156,10 @@ export function elicitationSchema(form: NonNullable<ToolResult["form"]>): Record
   return { type: "object", properties, ...(required.length > 0 ? { required } : {}) }
 }
 
-function answerText(form: NonNullable<ToolResult["form"]>, answer: Record<string, unknown>): string {
+function answerText(
+  form: NonNullable<ToolResult["form"]>,
+  answer: Record<string, unknown>,
+): string {
   const lines = form.fields.map((field) => {
     const value = answer[field.key]
     const text = Array.isArray(value) ? value.join(", ") : value === undefined ? "" : String(value)
@@ -199,7 +212,8 @@ export class CodexMcpServer {
     const id = message.id
     const isNotification = id === undefined || id === null
 
-    const respond = (result: unknown) => (isNotification ? undefined : { jsonrpc: "2.0", id, result })
+    const respond = (result: unknown) =>
+      isNotification ? undefined : { jsonrpc: "2.0", id, result }
     const fail = (code: number, text: string) =>
       isNotification ? undefined : { jsonrpc: "2.0", id, error: { code, message: text } }
 
@@ -229,7 +243,8 @@ export class CodexMcpServer {
 
       case "tools/call": {
         const name = message.params?.name
-        if (typeof name !== "string" || name === "") return fail(-32602, "tools/call requires a name")
+        if (typeof name !== "string" || name === "")
+          return fail(-32602, "tools/call requires a name")
         const args = asRecord(message.params?.arguments) ?? {}
         try {
           const result = await this.callTool(name, args, message.params?._meta)
@@ -290,7 +305,8 @@ export function createDaemonToolCaller(options: DaemonToolCallerOptions = {}): M
     })
     if (!discovery) {
       return {
-        content: "The Openfactories daemon is not running and could not be started. The MCP tools are unavailable; check the Codex sandbox and CODEX_HOME permissions.",
+        content:
+          "The Openfactories daemon is not running and could not be started. The MCP tools are unavailable; check the Codex sandbox and CODEX_HOME permissions.",
         isError: true,
       }
     }
@@ -364,7 +380,9 @@ class StdioTransport {
     clearTimeout(entry.timer)
     if (message.error !== undefined) {
       const error = asRecord(message.error)
-      entry.reject(new Error(typeof error?.message === "string" ? error.message : "MCP request failed"))
+      entry.reject(
+        new Error(typeof error?.message === "string" ? error.message : "MCP request failed"),
+      )
     } else {
       entry.resolve(message.result)
     }
@@ -392,7 +410,10 @@ export interface McpStdioOptions {
 export async function runMcpServer(options: McpStdioOptions): Promise<void> {
   const transport = new StdioTransport(options.output, options.requestTimeoutMs)
   const elicit: McpElicitor = async (form) => {
-    mcpLog("elicitation request", { title: form.title, fields: form.fields.map((field) => field.key) })
+    mcpLog("elicitation request", {
+      title: form.title,
+      fields: form.fields.map((field) => field.key),
+    })
     const result = await transport.request("elicitation/create", {
       message: form.title,
       requestedSchema: elicitationSchema(form),

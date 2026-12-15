@@ -49,7 +49,8 @@ describe("unengaged run budget (ROB-18)", () => {
       })
       expect(core.getLedger("s1")?.runs.coding).toBeUndefined()
       const codingCandidates = () =>
-        core.getLedger("s1")?.candidates.filter((candidate) => candidate.id === "coding").length ?? 0
+        core.getLedger("s1")?.candidates.filter((candidate) => candidate.id === "coding").length ??
+        0
       expect(codingCandidates()).toBe(1)
 
       // Before the 30 minute budget expires, the run stays active and is not abandoned.
@@ -68,7 +69,11 @@ describe("unengaged run budget (ROB-18)", () => {
       expect(
         host.logs.some((entry) => {
           const fields = entry.fields as Record<string, unknown> | undefined
-          return fields?.decision === "close" && fields?.reason === "unengaged timeout" && fields?.outcome === "abandoned"
+          return (
+            fields?.decision === "close" &&
+            fields?.reason === "unengaged timeout" &&
+            fields?.outcome === "abandoned"
+          )
         }),
       ).toBe(true)
 

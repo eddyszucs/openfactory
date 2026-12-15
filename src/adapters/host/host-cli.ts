@@ -83,7 +83,9 @@ export async function runHostCli(argv: readonly string[]): Promise<number> {
   const args = parse(argv)
   const command = args.command
   if (command !== "compaction" && command !== "session-end") {
-    console.error("Usage: openfactories-host <compaction|session-end> [--project <dir>] [--discovery <file>]")
+    console.error(
+      "Usage: openfactories-host <compaction|session-end> [--project <dir>] [--discovery <file>]",
+    )
     return 2
   }
 
@@ -91,7 +93,8 @@ export async function runHostCli(argv: readonly string[]): Promise<number> {
   const project = path.resolve(
     args.project ?? process.env.CLAUDE_PROJECT_DIR ?? stringField(input, "cwd") ?? process.cwd(),
   )
-  const discoveryPath = args.discovery ?? path.join(project, ".claude", "openfactories", "daemon.json")
+  const discoveryPath =
+    args.discovery ?? path.join(project, ".claude", "openfactories", "daemon.json")
   const discovery = await readDiscovery(discoveryPath)
   if (!discovery) return 0
 
