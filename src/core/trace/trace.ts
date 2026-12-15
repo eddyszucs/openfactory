@@ -42,19 +42,21 @@ export class TraceStore {
           summary: redact(event.text, { maxOutput: 400 }),
           data: { origin: event.origin, messageID: event.messageID },
         }
-      case "tool":
+      case "tool": {
+        const paths = event.paths?.map((value) => redact(value, { maxOutput: 300 }))
         return {
           at,
           kind: "tool",
-          summary: `${event.tool} ${event.phase}${event.paths?.length ? ` ${event.paths.join(", ")}` : ""}`,
+          summary: `${event.tool} ${event.phase}${paths?.length ? ` ${paths.join(", ")}` : ""}`,
           data: {
             callID: event.callID,
             tool: event.tool,
             phase: event.phase,
-            paths: event.paths,
+            paths,
             status: event.status,
           },
         }
+      }
       case "shell":
         return {
           at,
@@ -75,7 +77,7 @@ export class TraceStore {
           },
         }
       case "vcs":
-        return { at, kind: "vcs", summary: `${event.branch} ${event.dirty ? "dirty" : "clean"}` }
+        return { at, kind: "vcs", summary: `${redact(event.branch, { maxOutput: 300 })} ${event.dirty ? "dirty" : "clean"}` }
       case "turn":
         return { at, kind: "turn", summary: `${event.phase}${event.outcome ? ` ${event.outcome}` : ""}` }
       case "factory":
