@@ -260,6 +260,11 @@ async function releaseLock(dataDirectory: string): Promise<void> {
 /** Cross-process ownership guard for the in-process MCP daemon. */
 export async function acquireDaemonLock(dataDirectory: string): Promise<boolean> {
   if (await lockIsFresh(dataDirectory)) return false
+  if (await takeLock(dataDirectory)) return true
+  // takeLock failed because a lock file exists. If it is stale (its owner was
+  // killed without releasing it), remove it and retry once.
+  if (await lockIsFresh(dataDirectory)) return false
+  await releaseLock(dataDirectory)
   return takeLock(dataDirectory)
 }
 
@@ -283,12 +288,7 @@ export async function ensureDaemon(options: EnsureDaemonOptions): Promise<Ensure
 
   if (options.allowSpawn === false) return { discovery: undefined, spawned: false }
 
-  let ownsLock = false
-  if (await lockIsFresh(options.dataDirectory)) {
-    ownsLock = false
-  } else {
-    ownsLock = await takeLock(options.dataDirectory)
-  }
+  const ownsLock = await acquireDaemonLock(options.dataDirectory)
 
   if (!ownsLock) {
     const deadline = Date.now() + timeoutMs
