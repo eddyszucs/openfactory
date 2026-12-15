@@ -12,11 +12,20 @@ export interface TraceEvent {
 }
 
 export class TraceStore {
-  private readonly max: number
+  private max: number
   private readonly sessions = new Map<string, TraceEvent[]>()
 
   constructor(max = 2000) {
     this.max = max
+  }
+
+  /** Apply a config/runtime cap change and trim existing buffers to match. */
+  setMax(max: number): void {
+    if (!Number.isFinite(max) || max < 0) return
+    this.max = max
+    for (const list of this.sessions.values()) {
+      if (list.length > this.max) list.splice(0, list.length - this.max)
+    }
   }
 
   add(sessionID: string, event: Observed, at: number): void {

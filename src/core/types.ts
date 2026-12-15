@@ -248,10 +248,22 @@ export interface SessionLedger {
   }
 }
 
+export interface RuntimeConfig {
+  /** Per-call injection cap in estimated tokens. */
+  maxBlockTokens?: number
+  /** Reminder limit per run. */
+  maxReminders?: number
+  /** Trace ring-buffer size. */
+  maxTraceEvents?: number
+  /** Prompts used by the `/factory check` intent dry run. */
+  samplePrompts?: string[]
+}
+
 export interface RepoConfig {
   source?: PathSpec
   commands?: Record<string, string>
   disable?: string[]
+  runtime?: RuntimeConfig
   [key: string]: unknown
 }
 

@@ -1,8 +1,7 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
-import { parse as parseYaml } from "yaml"
+import { readRepoConfig } from "./config.js"
 import { parseFactory } from "./factory/parse.js"
-import { parseJsonc } from "./jsonc.js"
 import { replayDraft } from "./metafactory/metafactory.js"
 import { sanitizeTerminal } from "./text.js"
 import { parseTraceJsonl } from "./trace/trace.js"
@@ -20,56 +19,13 @@ export interface CheckResult {
   findings: CheckFinding[]
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function asStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value.every((entry) => typeof entry === "string") ? (value as string[]) : undefined
-}
-
 function ignoreMissing(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && ["ENOENT", "ENOTDIR"].includes(String(error.code)))
 }
 
 /** Read the same optional config.json the registry uses, without a host. */
 export async function readCheckConfig(factoriesRoot: string): Promise<RepoConfig> {
-  const file = path.join(factoriesRoot, "config.json")
-  try {
-    const text = await fs.readFile(file, "utf8")
-    let parsed: unknown
-    try {
-      parsed = parseJsonc(text)
-    } catch {
-      parsed = parseYaml(text)
-    }
-    if (!isRecord(parsed)) return {}
-    const config: RepoConfig = { ...parsed }
-    if (config.source !== undefined) {
-      if (!isRecord(config.source)) delete config.source
-      else {
-        const include = asStringArray(config.source.include)
-        const exclude = asStringArray(config.source.exclude)
-        if (!include && !exclude) delete config.source
-        else config.source = { ...(include ? { include } : {}), ...(exclude ? { exclude } : {}) }
-      }
-    }
-    if (config.commands !== undefined) {
-      if (!isRecord(config.commands)) delete config.commands
-      else {
-        const commands: Record<string, string> = {}
-        for (const [key, value] of Object.entries(config.commands)) {
-          if (typeof value === "string") commands[key] = value
-        }
-        config.commands = commands
-      }
-    }
-    return config
-  } catch (error) {
-    if (ignoreMissing(error)) return {}
-    return {}
-  }
+  return readRepoConfig(factoriesRoot)
 }
 
 async function fixtureFiles(directory: string): Promise<string[]> {

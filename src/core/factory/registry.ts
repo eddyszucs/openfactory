@@ -1,8 +1,7 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
-import { parse as parseYaml } from "yaml"
 import { parseFactory } from "./parse.js"
-import { parseJsonc } from "../jsonc.js"
+import { readRepoConfig } from "../config.js"
 import type { Factory, FactoryLayer, LintFinding, RepoConfig } from "../types.js"
 
 export type ApprovalMap = Record<string, string>
@@ -32,11 +31,6 @@ function ignoreMissing(error: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function asStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value.every((entry) => typeof entry === "string") ? (value as string[]) : undefined
 }
 
 export function hasConfigKey(config: RepoConfig, dotted: string): boolean {
@@ -171,53 +165,9 @@ export class FactoryRegistry {
   }
 
   private async readConfig(repoRoot: string): Promise<RepoConfig> {
-    const file = path.join(repoRoot, "config.json")
-    try {
-      const text = await fs.readFile(file, "utf8")
-      let parsed: unknown
-      try {
-        parsed = parseJsonc(text)
-      } catch {
-        parsed = parseYaml(text)
-      }
-      if (!isRecord(parsed)) {
-        this.host.log("warn", `ignoring ${file}: expected a JSON object`)
-        return {}
-      }
-      const config: RepoConfig = { ...parsed }
-      if (config.disable !== undefined && !Array.isArray(config.disable)) {
-        this.host.log("warn", `ignoring disable in ${file}: expected an array of ids`)
-        delete config.disable
-      }
-      if (config.source !== undefined) {
-        if (!isRecord(config.source)) {
-          this.host.log("warn", `ignoring source in ${file}: expected an object`)
-          delete config.source
-        } else {
-          const include = asStringArray(config.source.include)
-          const exclude = asStringArray(config.source.exclude)
-          if (!include && !exclude) delete config.source
-          else config.source = { ...(include ? { include } : {}), ...(exclude ? { exclude } : {}) }
-        }
-      }
-      if (config.commands !== undefined) {
-        if (!isRecord(config.commands)) {
-          this.host.log("warn", `ignoring commands in ${file}: expected an object`)
-          delete config.commands
-        } else {
-          const commands: Record<string, string> = {}
-          for (const [key, value] of Object.entries(config.commands)) {
-            if (typeof value === "string") commands[key] = value
-          }
-          config.commands = commands
-        }
-      }
-      return config
-    } catch (error) {
-      if (ignoreMissing(error)) return {}
-      this.host.log("warn", `cannot read ${file}`, { error: String(error) })
-      return {}
-    }
+    return readRepoConfig(repoRoot, {
+      warn: (message, fields) => this.host.log("warn", message, fields),
+    })
   }
 
   private async scanLibrary(layer: FactoryLayer, root: string): Promise<Factory[]> {

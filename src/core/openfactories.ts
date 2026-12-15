@@ -109,6 +109,7 @@ export class Openfactories {
   readonly trace: TraceStore
   stopCheckAvailable = true
 
+  private readonly explicitOptions: CoreOptions
   private readonly ledgers = new Map<string, SessionLedger>()
   private readonly evidence = new Map<string, TimedObserved[]>()
   private readonly children = new Map<string, boolean>()
@@ -145,6 +146,7 @@ export class Openfactories {
 
   constructor(host: CoreHost, options: CoreOptions = {}) {
     this.host = host
+    this.explicitOptions = { ...options }
     this.options = {
       ...options,
       maxBlockTokens: options.maxBlockTokens ?? 4000,
@@ -248,6 +250,7 @@ export class Openfactories {
     if (!force && now - this.lastRegistryAt < 1000) return
     this.lastRegistryAt = now
     await this.registry.reload(true)
+    this.applyRuntimeConfig()
     const signature = this.registry
       .all()
       .map((factory) => `${factory.id}:${factory.hash}:${factory.usable}:${factory.trusted}`)
@@ -279,6 +282,19 @@ export class Openfactories {
         this.host.log("warn", "registry change handler failed", { error: String(error) })
       }
     }
+  }
+
+  /** Merge order: explicit constructor option > config `runtime` > built-in default. */
+  private applyRuntimeConfig(): void {
+    const runtime = this.registry.repoConfig.runtime ?? {}
+    const explicit = this.explicitOptions
+    this.options.maxBlockTokens = explicit.maxBlockTokens ?? runtime.maxBlockTokens ?? 4000
+    this.options.maxReminders = explicit.maxReminders ?? runtime.maxReminders ?? 2
+    this.options.maxTraceEvents = explicit.maxTraceEvents ?? runtime.maxTraceEvents ?? 2000
+    if (explicit.samplePrompts !== undefined) this.options.samplePrompts = [...explicit.samplePrompts]
+    else if (runtime.samplePrompts !== undefined) this.options.samplePrompts = [...runtime.samplePrompts]
+    else delete this.options.samplePrompts
+    this.trace.setMax(this.options.maxTraceEvents)
   }
 
   private async isChild(sessionID: string): Promise<boolean> {
