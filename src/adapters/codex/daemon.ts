@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { appendFileSync, realpathSync } from "node:fs"
+import { promises as fs, realpathSync } from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -45,6 +45,8 @@ export interface CodexDaemonOptions {
   skills?: boolean
   skillsDirectory?: string
   logger?: (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown) => void
+  /** Rotate OPENFACTORIES_LOG_FILE once it would exceed this many bytes. */
+  logMaxBytes?: number
   onIdleShutdown?: () => void
 }
 
@@ -58,6 +60,7 @@ export interface CodexDaemon {
 }
 
 const MAX_BODY = 1024 * 1024
+const DEFAULT_LOG_MAX_BYTES = 5 * 1024 * 1024
 
 const CREDENTIAL_SHAPE = /(key|token|secret|password|passwd|credential|auth|cookie|session)/i
 const SAFE_ENV = new Set([
@@ -197,6 +200,54 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
   await ensureStateDirectory(dataDirectory, projectDirectory)
 
   const logFile = process.env.OPENFACTORIES_LOG_FILE
+  const logMaxBytes = options.logMaxBytes ?? DEFAULT_LOG_MAX_BYTES
+  const pendingLogLines: string[] = []
+  let logQueue: Promise<void> = Promise.resolve()
+  let logFlushScheduled = false
+
+  const writeLogBatch = async (lines: string[]): Promise<void> => {
+    if (!logFile || lines.length === 0) return
+    const batch = lines.join("")
+    try {
+      const size = await fs
+        .stat(logFile)
+        .then((info) => info.size)
+        .catch(() => 0)
+      if (size > 0 && size + Buffer.byteLength(batch, "utf8") > logMaxBytes) {
+        const rotated = `${logFile}.1`
+        await fs.rm(rotated, { force: true }).catch(() => undefined)
+        await fs.rename(logFile, rotated).catch(() => undefined)
+      }
+    } catch {
+      // Rotation is best-effort; logging must never break the daemon.
+    }
+    try {
+      await fs.appendFile(logFile, batch, "utf8")
+    } catch {
+      // Logging must never break the daemon.
+    }
+  }
+
+  const scheduleLogFlush = (): void => {
+    if (!logFile || logFlushScheduled || pendingLogLines.length === 0) return
+    logFlushScheduled = true
+    logQueue = logQueue
+      .then(async () => {
+        logFlushScheduled = false
+        const lines = pendingLogLines.splice(0)
+        if (lines.length > 0) await writeLogBatch(lines)
+      })
+      .catch(() => undefined)
+  }
+
+  const flushLogs = async (): Promise<void> => {
+    while (pendingLogLines.length > 0 || logFlushScheduled) {
+      await logQueue
+      if (pendingLogLines.length > 0) scheduleLogFlush()
+      else if (!logFlushScheduled) break
+    }
+  }
+
   const log = (level: "debug" | "info" | "warn" | "error", message: string, fields?: unknown): void => {
     if (level === "debug" && !debug) return
     if (options.logger) {
@@ -206,11 +257,8 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
     const suffix = fields === undefined ? "" : ` ${JSON.stringify(fields)}`
     const line = `[openfactories:codex] ${message}${suffix}\n`
     if (logFile) {
-      try {
-        appendFileSync(logFile, line)
-      } catch {
-        // Logging must never break the daemon.
-      }
+      pendingLogLines.push(line)
+      scheduleLogFlush()
       return
     }
     process.stderr.write(line)
@@ -518,6 +566,7 @@ export async function startCodexDaemon(options: CodexDaemonOptions): Promise<Cod
       const timer = setTimeout(resolve, 2_000)
       timer.unref?.()
     })
+    await flushLogs()
     options.onIdleShutdown?.()
   }
 
